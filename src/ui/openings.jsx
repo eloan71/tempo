@@ -7,7 +7,7 @@ import { VsBot } from './play.jsx';
 import { nameAt } from '../lib/book.js';
 import { whyBad } from '../lib/explain.js';
 import { Board } from './board.jsx';
-import { Tabs, Legend, Steps, EvalBar, BarSwitch, Badge, Verdict, Score, San, Wdl, useKeys, useAsync, nav, plural } from './bits.jsx';
+import { Tabs, Legend, Steps, EvalBar, Five, BarSwitch, Badge, Verdict, Score, San, Wdl, useKeys, useAsync, nav, plural } from './bits.jsx';
 
 export function Openings({ p }) {
   useStore();
@@ -38,6 +38,7 @@ export function Openings({ p }) {
     <div class="split">
       <div class="left"><div class="bw"><EvalBar s={best?.s} fen={fen} flip={flip} /><Board fen={fen} flip={flip} onMove={(u) => push(play(fen, u).san)} arrows={arrows} last={st && [st.uci.slice(0, 2), st.uci.slice(2, 4)]} mark={note ? { sq: st.uci.slice(2, 4), g: note } : null} /></div>
         <Steps i={i} max={sans.length} go={go} flip={() => setFlip(!flip)} extra={<><BarSwitch /><button class="ghost" onClick={() => nav('labo', { color, path: cur })}>Jouer d'ici au labo</button></>} />
+        <Five s={best?.s} fen={fen} flip={flip} />
         <p class="moves">{name && <strong>{name.name}. </strong>}{line(cur) || 'Position de départ'}</p></div>
       <div class="right">
         {bad && <section class="panel verdict"><Verdict g={grade(bad.loss)} san={bad.move.san} />

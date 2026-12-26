@@ -9,6 +9,7 @@ Garde le fichier au même endroit. Tes données restent dans le navigateur : Ré
 - `src/lib/sources.js` : import chess.com, Lichess, PGN
 - `src/lib/store.js` : ouvertures, erreurs, répertoire, révisions, coach
 - `src/lib/explain.js` : phrases qui expliquent un coup
+- `src/lib/cinq.js` : barre 5 couleurs, formules du Stockfish Evaluation Guide (GPL v3, github.com/hxim/Stockfish-Evaluation-Guide), regroupées d'après l'idée de Julien Song
 - `src/ui/` : une page de l'app par fichier
 
 

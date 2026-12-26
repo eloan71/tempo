@@ -3,7 +3,7 @@ import { useEffect, useState } from 'preact/hooks';
 import * as db from './db.js';
 import { Chess, START, walk, replay, play, keyOf, turnOf, parsePgn, setNotation, fmt } from './chess.js';
 import { background, instant } from './engine.js';
-import { win, neg, grade, accuracy } from './score.js';
+import { win, neg, grade, accuracy, LEVELS } from './score.js';
 import { nameAt, nameOf } from './book.js';
 import { whyBad, withTurn } from './explain.js';
 import { chesscom, lichess } from './sources.js';
@@ -36,7 +36,7 @@ export async function init() {
     // Une seule fois : les positions ratées ces dernières heures attendent demain (avant, elles revenaient aussitôt).
     if (!S.settings.retry1) { S.settings.retry1 = true; db.put('kv', { id: 'settings', v: S.settings }); for (const c of S.cards.values()) if (c.miss && !c.box && Date.now() - c.due < DAY / 2) saveCard({ ...c, due: Date.now() + DAY * .75 }); }
     if (!S.settings.look2) Object.assign(S.settings, { theme: 'boiserie', board: 'auto', pieces: 'auto', look2: true }); // thème par défaut
-    for (const g of S.games) { const r = S.reviews.get(g.id); if (r && !r.mats) missedMates(g, r); } // parties relues avant l'arrivée de cet exercice
+    for (const g of S.games) { const r = S.reviews.get(g.id); if (r && !r.mats && !r.past) missedMates(g, r); } // parties relues avant l'arrivée de cet exercice
     navigator.storage?.persist?.();
   } catch (x) { S.error = "Le navigateur bloque l'enregistrement des données. Ouvre l'app hors navigation privée, dans Chrome ou Edge."; console.error(x); }
   setNotation(S.settings.notation === 'fr');
@@ -509,7 +509,7 @@ export function repGaps(color) {
 const phaseOf = (fen, ply) => { const big = fen.split(' ')[0].replace(/[^nbrqNBRQ]/g, '').length; return big <= 6 ? 'finale' : ply < 20 ? 'ouverture' : 'milieu'; };
 const REVIEW_DEPTH = 12;
 
-export async function review(g, { pool = background, tick, stop } = {}) {
+export async function review(g, { pool = background, tick, stop, past } = {}) {
   if (S.reviews.has(g.id)) return S.reviews.get(g.id);
   const steps = replay(g.sans);
   const fens = [START, ...steps.map((s) => s.after)];
@@ -538,8 +538,15 @@ export async function review(g, { pool = background, tick, stop } = {}) {
     return m;
   });
   const acc = (c) => { const l = moves.filter((_, k) => (k % 2 === 0) === (c === 'w')); return l.length ? Math.round(l.reduce((s, m) => s + accuracy(m.loss), 0) / l.length) : null; };
-  const r = { id: g.id, ev, moves, acc: { w: acc('w'), b: acc('b') } };
+  const r = { id: g.id, ev, moves, acc: { w: acc('w'), b: acc('b') }, ...(past && { past }) };
   S.reviews.set(g.id, r); await db.put('reviews', r);
+  if (!past) makeCards(g, r, steps);
+  bump();
+  return r;
+}
+
+function makeCards(g, r, steps = replay(g.sans)) {
+  const { ev, moves } = r;
   // Tes grosses fautes deviennent des exercices, sauf si la partie était déjà pliée.
   moves.forEach((m, k) => {
     const st = steps[k];
@@ -549,8 +556,6 @@ export async function review(g, { pool = background, tick, stop } = {}) {
     saveCard(newCard({ id, kind: 'partie', color: g.color, fen: st.before, path: g.sans.slice(0, k), played: st.uci, n: 1, loss: m.loss, tag: m.tag, game: g.id }));
   });
   missedMates(g, r);
-  bump();
-  return r;
 }
 
 // Un mat en 3 coups ou moins que tu n'as pas joué, même si tu gagnais déjà largement sans lui.
@@ -573,16 +578,17 @@ export function reviewMany(n) {
     const list = pendingReviews(n);
     j.tick(0, list.length);
     let d = 0;
-    for (const g of activeGames().slice(0, n)) { const r = S.reviews.get(g.id); if (r?.extra) { delete r.extra; await db.put('reviews', r); } }
+    for (const g of activeGames().slice(0, n)) { const r = S.reviews.get(g.id); if (r?.extra) { delete r.extra; await db.put('reviews', r); } if (r?.past) { delete r.past; await db.put('reviews', r); makeCards(g, r); } }
     for (const g of list) { if (j.stop) break; await review(g, { stop: () => j.stop }); j.tick(++d); }
   });
 }
 
 // ---------- Coach ----------
 // Classe tes fautes par type et par phase, d'après les parties relues par Stockfish.
+const isRecent = (r) => r && !r.extra && !r.past;
 export function diagnosis(limit = 60) {
   return once('diag' + limit, [gdep(), S.reviews.size], () => {
-    const games = activeGames().filter((g) => S.reviews.has(g.id) && !S.reviews.get(g.id).extra).slice(0, limit);
+    const games = activeGames().filter((g) => isRecent(S.reviews.get(g.id))).slice(0, limit);
     const tags = {}, phases = {};
     let bad = 0, acc = 0;
     for (const g of games) {
@@ -618,12 +624,57 @@ export function reviewMates(n) {
   });
 }
 
+// ---------- Courbe des fautes ----------
+const WEEKS = 12;
+const PER_WEEK = 10; // parties relues par semaine passée : assez pour une moyenne, sans tout relire
+const monday = (t, back = 0) => { const d = new Date(t); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - ((d.getDay() + 6) % 7) - 7 * back); return d.getTime(); };
+const weeksOf = (cls) => Array.from({ length: WEEKS }, (_, i) => { const from = monday(Date.now(), WEEKS - 1 - i), to = monday(from + 8 * DAY); return { from, now: i === WEEKS - 1, L: activeGames().filter((g) => g.cls === cls && g.date >= from && g.date < to) }; });
+// Les défaites par mat relues à part (extra) ne comptent pas : elles donneraient une image trop noire.
+const counts = (g) => { const r = S.reviews.get(g.id); return r && (!r.extra || r.curve); };
+export const mainClass = () => Object.entries(activeGames().filter((g) => g.date >= monday(Date.now(), WEEKS - 1)).reduce((o, g) => ({ ...o, [g.cls]: (o[g.cls] || 0) + 1 }), {})).sort((a, b) => b[1] - a[1])[0]?.[0];
+
+// Relit quelques parties de chaque semaine passée, sans regarder leur résultat. Elles servent à la courbe, pas aux exercices.
+export function reviewPast(max = matchMedia('(max-width:760px)').matches ? 30 : 200) {
+  const list = weeksOf(mainClass()).reverse().flatMap(({ L }) => L.filter((g) => !counts(g)).slice(0, Math.max(0, PER_WEEK - L.filter(counts).length))).slice(0, max);
+  if (!list.length) return;
+  return job('past', 'Stockfish relit d\'anciennes parties pour ta courbe', async (j) => {
+    j.tick(0, list.length);
+    let d = 0;
+    for (const g of list) {
+      if (j.stop) break;
+      const r = S.reviews.get(g.id);
+      if (r) { r.curve = true; await db.put('reviews', r); } else await review(g, { stop: () => j.stop, past: true });
+      j.tick(++d);
+    }
+  });
+}
+
+// Tes fautes (10 % de chances de gain perdues ou plus) pour 20 de tes coups, tant que la partie n'est pas déjà perdue.
+export function faultCurve(cls) {
+  return once('curve' + cls, [gdep(), S.reviews.size, monday(Date.now()), S.games.filter(counts).length], () => weeksOf(cls).map(({ from, now, L }) => {
+    const o = { from, now, games: 0, n: 0, bad: 0, blun: 0 };
+    for (const g of L.filter(counts)) {
+      const r = S.reviews.get(g.id); o.games++;
+      r.moves.forEach((m, k) => { if ((k % 2 === 0) !== (g.color === 'w') || win(r.ev[k].s) < 15) return; o.n++; if (m.loss >= LEVELS.erreur) o.bad++; if (m.loss >= LEVELS.gaffe) o.blun++; });
+    }
+    return { ...o, rate: o.n ? (o.bad / o.n) * 20 : 0 };
+  }).filter((w) => w.games >= 3 && w.n >= 40));
+}
+// Compare la moitié récente de la courbe à l'ancienne. « Sûr » seulement si l'écart dépasse nettement le hasard.
+export function faultTrend(P) {
+  if (P.length < 4) return null;
+  const h = Math.min(4, Math.floor(P.length / 2)), sum = (l) => l.reduce((s, w) => ({ n: s.n + w.n, bad: s.bad + w.bad }), { n: 0, bad: 0 });
+  const a = sum(P.slice(-h)), b = sum(P.slice(-2 * h, -h)), ra = a.bad / a.n, rb = b.bad / b.n;
+  const z = (ra - rb) / (Math.sqrt(ra * (1 - ra) / a.n + rb * (1 - rb) / b.n) || 1);
+  return { h, now: ra * 20, before: rb * 20, dir: z <= -2 ? 'mieux' : z >= 2 ? 'pire' : 'stable' };
+}
+
 // ---------- « Vois la menace » ----------
 // Avant ta faute, on fait comme si c'était à l'adversaire de rejouer : son meilleur coup est sa menace.
 // Si c'est bien ce coup-là qui punit ce que tu as joué, tu ne l'avais pas vu : cela devient un exercice.
 export function makeThreats() {
   return job('threats', 'Recherche des menaces que tu as laissées passer', async (j) => {
-    const list = activeGames().filter((g) => S.reviews.has(g.id) && !S.reviews.get(g.id).th);
+    const list = activeGames().filter((g) => S.reviews.has(g.id) && !S.reviews.get(g.id).th && !S.reviews.get(g.id).past);
     j.tick(0, list.length);
     let d = 0;
     for (const g of list) {
@@ -685,8 +736,9 @@ export function week() {
 export async function afterImport() {
   await scanOpenings(); await reviewMany(20); await reviewMates(15); await makeThreats();
   // Bientôt à court de positions neuves : on relit 20 parties plus anciennes pour ne pas tourner sur les mêmes.
-  const done = activeGames().filter((g) => S.reviews.has(g.id)).length;
+  const done = activeGames().filter((g) => S.reviews.has(g.id) && !S.reviews.get(g.id).past).length;
   if (done && dueCards((c) => groupOf(c) === 'partie' && !c.shown).length < 24) { await reviewMany(done + 20); await makeThreats(); }
+  await reviewPast();
 }
 export async function wipe() { for (const s of ['games', 'evals', 'cards', 'reviews', 'kv']) await db.clear(s); location.reload(); }
 export { fmt };

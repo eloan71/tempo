@@ -1,6 +1,6 @@
 // Page d'accueil : ce qui te coûte le plus de parties, et quoi travailler aujourd'hui.
 import { useEffect, useMemo, useState } from 'preact/hooks';
-import { useStore, S, sync, afterImport, setSettings, diagnosis, dueCards, leaks, openingsOf, activeGames, doneToday, reviewMany, pendingReviews, running, score, addGames, streak, week, GROUPS, dueIn, shuffle, groupOf, cardsOf, leakState } from '../lib/store.js';
+import { useStore, S, sync, afterImport, setSettings, diagnosis, dueCards, leaks, openingsOf, activeGames, doneToday, reviewMany, pendingReviews, running, score, addGames, streak, week, GROUPS, dueIn, shuffle, groupOf, cardsOf, leakState, faultCurve, faultTrend, mainClass } from '../lib/store.js';
 import { fromPgn } from '../lib/sources.js';
 import { fmt, pvToSan, play, replay, START, walk, line } from '../lib/chess.js';
 import { Board, Mini } from './board.jsx';
@@ -82,6 +82,7 @@ rep > 0 || doneToday('repertoire') ? { k: 'repertoire', goal: 10, t: 'Réviser 1
     <section class="today"><h2>À faire aussi aujourd'hui</h2><ul class="plan">{plan.map((x) => { const n = doneToday(x.k), ok = x.goal && n >= x.goal; return <li key={x.k} class={ok ? 'done' : ''}><button disabled={x.off} onClick={x.go}><span class={'tick' + (x.goal ? '' : ' red')} style={{ '--p': x.goal ? Math.min(100, (n / x.goal) * 100) + '%' : '0%' }}>{ok ? <Icon n="check" /> : x.goal ? `${n}/${x.goal}` : <Icon n="x" />}</span><span><strong>{x.t}</strong><span class="mut" style={{ display: 'block' }}>{x.s}</span></span><Icon n="next" /></button></li>; })}</ul></section>
     <Form />
     <Week />
+    <Faults />
     {d.tags.length > 0 && <section><h2>Ce qui te coûte le plus</h2><p class="mut">Les fautes qui pèsent le plus sur tes {d.count} dernières parties relues, de la pire à la moins grave.</p>
       <ul class="faults">{d.tags.slice(0, 6).map((t, k) => <li key={t.tag}><details open={k === 0}><summary class="fh"><strong>{TAGS[t.tag].name}</strong><span class="n">{plural(t.n, 'fois', 'fois')}</span><span class="track"><i style={{ width: (t.cost / d.tags[0].cost) * 100 + '%' }} /></span></summary><p class="mut">{TAGS[t.tag].tip}</p>
         <ul class="ex">{t.ex.slice(0, 3).map((x) => { const st = replay(x.game.sans.slice(0, x.ply + 1)).pop(); return <li key={x.game.id + x.ply}><button class="tile row1" onClick={() => nav('partie', { id: x.game.id, ply: x.ply + 1 })}><Mini fen={st.after} flip={x.game.color === 'b'} uci={st.uci} /><span><strong>Contre {x.game.opp}, coup {Math.floor(x.ply / 2) + 1}</strong><span class="mut">{x.why}</span></span></button></li>; })}</ul></details></li>)}</ul></section>}
@@ -108,6 +109,36 @@ function Week() {
       <div class="bar3"><span class={tone(rate, 45, 55)}><strong>{a.w} gagnées</strong><span class="mut">, {a.d} nulle{a.d > 1 ? 's' : ''}, {a.l} perdues</span></span><Wdl x={a} /></div></div> : <p>Aucune partie ces 7 derniers jours.</p>}
     {top && <p>Faute n°1 : <span class="down"><strong>{TAGS[top[0]].name.toLowerCase()}</strong></span>, {top[1]} fois.</p>}</section>;
 }
+const fr1 = (x) => x.toFixed(1).replace('.', ',');
+const dm = (t) => new Date(t).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
+// Courbe des fautes : une moyenne par semaine. Plus elle descend, mieux tu joues.
+function Faults() {
+  const [pickd, setCls] = useState(null), [h, setH] = useState(null);
+  const main = mainClass(), all = Object.keys(CLS).filter((c) => c !== 'tempo' && (c === main || faultCurve(c).length > 1)), cls = all.includes(pickd) ? pickd : main;
+  if (!main) return null;
+  const P = faultCurve(cls), t = faultTrend(P), past = running('past') || running('review');
+  const head = <><h2>Tes fautes, semaine après semaine</h2><p class="mut">Nombre de fautes pour 20 de tes coups. Plus la courbe descend, mieux tu joues.</p></>;
+  if (P.length < 2) return <section>{head}<p>{past ? 'Stockfish relit tes anciennes parties, la courbe arrive.' : 'Il faut au moins deux semaines avec 3 parties relues chacune.'}</p></section>;
+  const hi = Math.max(2, Math.ceil(Math.max(...P.map((w) => w.rate)))), t0 = P[0].from, t1 = P[P.length - 1].from;
+  const X = (w) => 34 + ((w.from - t0) / (t1 - t0)) * 590, Y = (v) => 168 - (v / hi) * 150;
+  const cur = Math.min(h ?? P.length - 1, P.length - 1), w = P[cur];
+  const near = (e) => { const b = e.currentTarget.getBoundingClientRect(), x = ((e.clientX - b.left) / b.width) * 640; setH(P.reduce((m, p, i) => (Math.abs(X(p) - x) < Math.abs(X(P[m]) - x) ? i : m), 0)); };
+  const key = (e) => { const d = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (d) { e.preventDefault(); e.stopPropagation(); setH(Math.max(0, Math.min(P.length - 1, cur + d))); } };
+  return <section class="curve">{head}
+    {all.length > 1 && <Tabs label="Cadence" value={cls} onChange={(c) => { setCls(c); setH(null); }} items={all.map((c) => [c, CLS[c]])} />}
+    {t && <p><strong class={{ mieux: 'up', pire: 'down', stable: '' }[t.dir]}>{{ mieux: 'Tu fais moins de fautes.', pire: 'Tu fais plus de fautes.', stable: 'Pas de changement net pour l\'instant.' }[t.dir]}</strong> {fr1(t.now)} en moyenne sur les {t.h} dernières semaines, {fr1(t.before)} sur les {t.h} d'avant.</p>}
+    <p class="read"><b>{fr1(w.rate)}</b> <span class="mut">{w.now ? 'cette semaine' : `semaine du ${dm(w.from)}`} : {plural(w.bad, 'faute')} dont {plural(w.blun, 'gaffe')}, en {plural(w.games, 'partie')}</span></p>
+    <svg class="chart" viewBox="0 0 640 196" tabindex="0" role="img" aria-label={`Fautes pour 20 coups : ${fr1(P[0].rate)} la semaine du ${dm(P[0].from)}, ${fr1(P[P.length - 1].rate)} la dernière`} onPointerMove={near} onPointerDown={near} onPointerLeave={(e) => e.pointerType === 'mouse' && setH(null)} onKeyDown={key}>
+      {[0, hi / 2, hi].map((v) => <g key={v}><line x1="34" x2="624" y1={Y(v)} y2={Y(v)} class="grid" /><text x="26" y={Y(v) + 4} text-anchor="end">{Number.isInteger(v) ? v : fr1(v)}</text></g>)}
+      <line x1={X(w)} x2={X(w)} y1="18" y2="168" class="cross" />
+      <polyline points={P.map((p) => `${X(p)},${Y(p.rate)}`).join(' ')} />
+      {P.map((p, i) => <circle key={p.from} cx={X(p)} cy={Y(p.rate)} r={i === cur ? 6 : 4} />)}
+      <text x="34" y="190">{dm(P[0].from)}</text><text x="624" y="190" text-anchor="end">{P[P.length - 1].now ? 'cette semaine' : dm(t1)}</text>
+    </svg>
+    <details><summary>Voir les chiffres</summary><table class="tb"><thead><tr><th>Semaine du</th><th class="n">Pour 20 coups</th><th class="n">Fautes</th><th class="n">Gaffes</th><th class="n">Parties</th></tr></thead><tbody>{P.slice().reverse().map((p) => <tr key={p.from}><td>{dm(p.from)}</td><td class="n">{fr1(p.rate)}</td><td class="n">{p.bad}</td><td class="n">{p.blun}</td><td class="n">{p.games}</td></tr>)}</tbody></table></details>
+  </section>;
+}
+
 // Tes 20 dernières parties, une case par partie : vert gagné, gris nulle, rouge perdu.
 function Form() {
   const L = activeGames().slice(0, 20).reverse();

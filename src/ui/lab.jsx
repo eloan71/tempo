@@ -9,7 +9,7 @@ import { whyGood, whyBad } from '../lib/explain.js';
 import { botPlay } from '../lib/bot.js';
 import { VsBot, LevelPick, levelOf } from './play.jsx';
 import { Board } from './board.jsx';
-import { Tabs, Legend, Steps, EvalBar, BarSwitch, Verdict, MoveRow, Score, San, Icon, useKeys, useAsync, nav } from './bits.jsx';
+import { Tabs, Legend, Steps, EvalBar, Five, BarSwitch, Verdict, MoveRow, Score, San, Icon, useKeys, useAsync, nav } from './bits.jsx';
 
 const LINES = {
   w: [['Italienne', 'e4 e5 Nf3 Nc6 Bc4'], ['Italienne, 3...Cf6', 'e4 e5 Nf3 Nc6 Bc4 Nf6'], ['Italienne, 3...Fc5', 'e4 e5 Nf3 Nc6 Bc4 Bc5'], ['Après 1.e4 e5 2.Cf3', 'e4 e5 Nf3'], ['Après 1.e4', 'e4'], ['Système de Londres', 'd4 d5 Bf4']],
@@ -121,6 +121,7 @@ export function Lab({ p }) {
       <div class="left">
         <div class="bw"><EvalBar s={open || said?.g ? best?.s : null} fen={fen} flip={flip} /><Board fen={fen} flip={flip} onMove={(u) => !busy && push(cur, u, mine)} arrows={arrows} mark={said?.g && said.after === fen ? { sq: said.uci.slice(2, 4), g: said.g } : null} last={st && [st.uci.slice(0, 2), st.uci.slice(2, 4)]} /></div>
         <Steps i={i} max={sans.length} go={go} flip={() => setFlip(!flip)} extra={<><BarSwitch /><button class="ghost" onClick={() => nav('ouvertures', { color, path: cur })}>Voir dans mes parties</button></>} />
+        <Five s={open || said?.g ? best?.s : null} fen={fen} flip={flip} />
         <p class="moves">{opening && <strong>{opening.name}. </strong>}{line(cur) || 'Position de départ'}</p>
       </div>
       <div class="right" aria-live="polite">

@@ -8,7 +8,7 @@ import { nameOf } from '../lib/book.js';
 import { whyBad, whyGood } from '../lib/explain.js';
 import { Board } from './board.jsx';
 import { VsBot } from './play.jsx';
-import { Steps, Legend, EvalBar, BarSwitch, Badge, Verdict, San, useKeys, nav, plural, when, CLS } from './bits.jsx';
+import { Steps, Legend, EvalBar, Five, BarSwitch, Badge, Verdict, San, useKeys, nav, plural, when, CLS } from './bits.jsx';
 import { PgnPicker } from './coach.jsx';
 
 const RES = { w: 'Gagnée', d: 'Nulle', l: 'Perdue' };
@@ -63,8 +63,9 @@ export function Game({ p }) {
   return <div class="page">
     <header><h1>{white} contre {black}</h1><p><span class={'rs ' + g.res}>{RES[g.res]}</span> {when(g.date)}, {CLS[g.cls]}. {nameOf(walk(g.sans, 24))?.name}{g.url && /^https:/.test(g.url) && <>. <a href={g.url} target="_blank" rel="noreferrer">Voir sur {g.src}</a></>}</p></header>
     <div class="split">
-      <div class="left"><div class="bw"><EvalBar s={tr ? tr.s : ev?.s} fen={tr ? tr.before : fen} flip={flip} /><Board fen={now} flip={flip} onMove={attempt} last={shown && [shown.uci.slice(0, 2), shown.uci.slice(2, 4)]} arrows={!tr && bestSan && m.loss >= 5 ? [{ uci: best.pv[0], kind: 'good' }] : []} mark={tr ? tr.g && { sq: tr.uci.slice(2, 4), g: tr.g } : m ? { sq: st.uci.slice(2, 4), g: m.g } : null} /></div>
+      <div class="left"><div class="bw"><EvalBar s={tr ? tr.s : ev?.s} fen={tr ? tr.before : fen} now={now} flip={flip} /><Board fen={now} flip={flip} onMove={attempt} last={shown && [shown.uci.slice(0, 2), shown.uci.slice(2, 4)]} arrows={!tr && bestSan && m.loss >= 5 ? [{ uci: best.pv[0], kind: 'good' }] : []} mark={tr ? tr.g && { sq: tr.uci.slice(2, 4), g: tr.g } : m ? { sq: st.uci.slice(2, 4), g: m.g } : null} /></div>
         <Steps i={i} max={steps.length} go={(n) => (n === i - 1 ? back() : go(n))} flip={() => setFlip(!flip)} extra={<><BarSwitch /><button class="ghost" onClick={() => nav('labo', { color: g.color, path: g.sans.slice(0, m?.loss >= 5 && mineMove ? i - 1 : i) })}>Rejouer d'ici au labo</button></>} />
+        <Five s={tr ? tr.s : ev?.s} fen={tr ? tr.before : fen} now={now} flip={flip} />
         {r && <Graph r={r} i={i} go={go} />}</div>
       <div class="right">
         {!r && <section class="panel"><h2>Stockfish relit la partie</h2><p class="mut">{prog ? `${prog[0]} positions sur ${prog[1]}` : 'Démarrage du moteur…'}</p></section>}

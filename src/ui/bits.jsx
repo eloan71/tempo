@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { bump, S, setSettings } from '../lib/store.js';
 import { show, forWhite, win, GRADE_NAME, GRADE_IS } from '../lib/score.js';
 import { fmt, turnOf } from '../lib/chess.js';
+import { five } from '../lib/cinq.js';
 
 const I = {
   play: 'M9 21h8M8 18h10l-1-4a5 5 0 0 0 1-4c-.500-3-3-5-6-5l-1-2-1 3c-2 1-3 3-4 5l1 2 3-1c1 2-2 3-2 6z',
@@ -49,13 +50,36 @@ export const MoveRow = ({ san, s, fen, g, extra, onClick }) => <button class="mr
 export const Score = ({ s, fen }) => <span class="score">{show(forWhite(s, turnOf(fen)), 2)}</span>;
 export const San = ({ children }) => <b class="san">{fmt(children)}</b>;
 
-// Barre 5 couleurs : même mesure que la barre classique, vue par le joueur du bas, avec un curseur.
-const ZONES = ['Tu perds', 'Tu es moins bien', 'Égalité', 'Tu es mieux', 'Tu gagnes'];
-export function EvalBar({ s, fen, flip }) {
+// Barre 5 couleurs, d'après l'idée de Julien Song : la part du joueur du bas est découpée selon ce qui fait sa position.
+const FIVE = [
+  ['materiel', 'Matériel', 'La valeur de tes pièces et de tes pions, comparée à celle de l\'adversaire.'],
+  ['roi', 'Roi', 'La sécurité des rois : pions devant lui, pièces qui l\'attaquent, échecs possibles.'],
+  ['pions', 'Pions', 'La structure : pions passés, reliés, isolés ou doublés.'],
+  ['espace', 'Espace', 'Les cases sûres que tu contrôles derrière tes pions, au centre.'],
+  ['activite', 'Activité', 'Des pièces bien placées, qui ont beaucoup de cases et qui créent des menaces.'],
+];
+const notes5 = (fen, flip) => { const r = five(fen); return FIVE.map(([k]) => (flip ? -r[k] : r[k])); };
+const num5 = (x) => (Math.abs(x) < 0.05 ? 'égal' : (x > 0 ? '+' : '−') + Math.abs(x).toFixed(1).replace('.', ','));
+const list5 = (l) => l.map(({ k, x }) => `${{ materiel: 'le matériel', roi: 'la sécurité du roi', pions: 'les pions', espace: 'l\'espace', activite: 'l\'activité des pièces' }[k]} (${num5(x)})`).join(' et ');
+// Une phrase qui relie les cinq notes à l'avis de Stockfish, y compris quand les deux ne sont pas d'accord.
+function why5(N, me, who) {
+  const L = N.map((x, i) => ({ k: FIVE[i][0], x })), up = L.filter((n) => n.x >= 0.25).sort((a, b) => b.x - a.x).slice(0, 2), down = L.filter((n) => n.x <= -0.25).sort((a, b) => a.x - b.x).slice(0, 2), sum = N.reduce((a, b) => a + b, 0);
+  if (me >= 60) return !up.length || sum <= 0 ? `Stockfish préfère les ${who}, mais pas à cause de ces notes : il a vu une suite de coups forte.` : `Les ${who} sont mieux grâce à ${list5(up)}.${down.length ? ` Ça compte plus que ${list5(down)}.` : ''}`.replace('à le ', 'au ').replace('à les ', 'aux ');
+  if (me <= 40) return !down.length || sum >= 0 ? `Les notes des ${who} semblent bonnes, mais Stockfish a vu une suite de coups forte pour l'adversaire.` : `Ce qui coûte aux ${who} : ${list5(down)}.${up.length ? ` Et ça pèse plus que ${list5(up)}.` : ''}`;
+  return up.length && down.length ? `Équilibre : pour les ${who}, ${list5(up)} compense ${list5(down)}.`.replace(/( et .*) compense /, '$1 compensent ') : 'Position équilibrée.';
+}
+export function Five({ s, fen, now = fen, flip }) {
+  const [tip, setTip] = useState(null);
+  if (!S.settings.bar5) return null;
+  const N = s ? notes5(now, flip) : null, w = s ? win(forWhite(s, turnOf(fen))) : 50, who = flip ? 'noirs' : 'blancs';
+  return <section class="cinq" aria-label={`D'où vient l'avantage, pour les ${who}`}><div>{FIVE.map(([k, t, d], i) => <button key={k} class={'c-' + k} title={d} aria-pressed={tip === i} onClick={() => setTip(tip === i ? null : i)}><span>{t}</span><b>{N ? num5(N[i]) : '?'}</b></button>)}</div>
+    <p>{tip !== null ? <><strong>{FIVE[tip][1]}.</strong> {FIVE[tip][2]}</> : N ? why5(N, flip ? 100 - w : w, who) : 'Notes cachées tant que tu n\'as pas joué.'}</p></section>;
+}
+export function EvalBar({ s, fen, now = fen, flip }) {
   const w = s ? win(forWhite(s, turnOf(fen))) : 50;
   if (S.settings.bar5) {
-    const me = flip ? 100 - w : w, z = Math.min(4, Math.floor(me / 20));
-    return <div class={'evalbar five' + (s ? '' : ' off')} title={s ? ZONES[z] : 'Évaluation cachée'}>{ZONES.map((t, k) => <u key={k} class={'z' + k + (s && k === z ? ' on' : '')} />)}{s && <><i style={{ bottom: Math.max(1, Math.min(99, me)) + '%' }} /><b style={{ bottom: Math.max(5, Math.min(95, me)) + '%' }}>{show(forWhite(s, turnOf(fen))).replace(/^[+−]/, '')}</b></>}</div>;
+    const me = flip ? 100 - w : w, N = s ? notes5(now, flip) : [0, 0, 0, 0, 0];
+    return <div class={'evalbar five' + (flip ? ' flip' : '') + (s ? '' : ' off')} title={s ? 'Couleurs : ce qui fait la position du joueur du bas' : 'Évaluation cachée'}><div class="mine" style={{ height: Math.max(4, Math.min(100, me)) + '%' }}>{FIVE.map(([k], i) => <u key={k} class={'c-' + k} style={{ flexGrow: Math.max(0.3, 0.6 + N[i]) }} />)}</div>{s && <b>{show(forWhite(s, turnOf(fen))).replace(/^[+−]/, '')}</b>}</div>;
   }
   return <div class={'evalbar' + (flip ? ' flip' : '') + (s ? '' : ' off')} title={s ? 'Avantage selon Stockfish (positif : les blancs sont mieux)' : 'Évaluation cachée'}><i style={{ transform: `scaleY(${w / 100})` }} />{s && <b class={w >= 50 ? 'lo' : 'hi'}>{show(forWhite(s, turnOf(fen))).replace(/^[+−]/, '')}</b>}</div>;
 }
