@@ -1,0 +1,28 @@
+{
+  "name": "tempo-echecs",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "build": "node build.mjs"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "@fontsource-variable/bricolage-grotesque": "^5.3.2",
+    "@fontsource-variable/figtree": "^5.3.1",
+    "@fontsource-variable/gabarito": "^5.3.1",
+    "@fontsource-variable/outfit": "^5.3.1",
+    "@fontsource/alegreya-sans": "^5.3.1",
+    "@fontsource/young-serif": "^5.3.1",
+    "chess.js": "^1.4.0",
+    "esbuild": "^0.28.2",
+    "preact": "^11.3.0"
+  },
+  "devDependencies": {
+    "puppeteer-core": "^26.3.0"
+  },
+  "type": "module"
+}
