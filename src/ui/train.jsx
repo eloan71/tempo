@@ -43,9 +43,11 @@ function Session({ run, setRun, first, more }) {
   const [r, setR] = useState(null); // résultat du dernier essai
   const [missed, setMissed] = useState(false);
   const [saw, setSaw] = useState(false); // « Vois la menace » : la menace a été trouvée, place à la parade
-  const [at, setAt] = useState(null), [flip, setFlip] = useState(false); // `at` : coup d'avant affiché, null = la position à travailler
-  const max = card?.path.length || 0, i = at ?? max, look = (n) => setAt(n >= max ? null : Math.max(0, n));
-  useKeys({ ArrowLeft: () => max && look(i - 1), ArrowRight: () => look(i + 1) });
+  const [seen, setAt] = useState(null), [flip, setFlip] = useState(false);
+  // `at` : étape affichée, null = la dernière. Étapes : les coups d'avant, la position à travailler (max), puis le coup essayé s'il y en a un (end).
+  const max = card?.path.length || 0, end = max + (r?.after ? 1 : 0), at = seen === null || seen >= end ? null : seen;
+  const i = at ?? end, look = (n) => setAt(n >= end ? null : Math.max(0, n)), retry = () => { setR(null); setAt(null); };
+  useKeys({ ArrowLeft: () => end && look(i - 1), ArrowRight: () => look(i + 1) });
   useEffect(() => { setAt(null); setFlip(false); if (card) markShown(card); }, [card?.id]);
   const list = useRef(null); // sur téléphone, la liste défile : le coup affiché reste visible
   useEffect(() => { const e = list.current, b = e?.querySelector('.on'); if (b) e.scrollLeft = b.offsetLeft - e.offsetLeft - e.clientWidth / 2; }, [card?.id, at]);
@@ -55,8 +57,9 @@ function Session({ run, setRun, first, more }) {
   useEffect(() => { if (!card) { sound('bravo'); if (run.good) confetti(); } }, [!card]);
   if (!card) return <div class="page end"><header><h1>{run.good === run.list.length ? 'Sans faute !' : 'Session terminée'}</h1><p>{run.good} sur {run.list.length} réussies du premier coup.{run.top > 1 && ` Meilleure série : ${run.top}.`}</p></header><Bar run={run} /><div class="acts">{dueCards().length > 0 && <button class="primary" onClick={() => setRun(more())}>Continuer avec d'autres positions</button>}<button onClick={() => setRun(null)}>Retour à l'entraînement</button><button onClick={() => nav('coach')}>Voir le coach</button></div></div>;
   const key = keyOf(card.fen), rep = repMine(card.color, key);
-  const steps = replay(card.path), lastStep = at === null ? steps[max - 1] : steps[at - 1], past = at === null ? null : lastStep?.after || START;
+  const steps = replay(card.path), lastStep = steps[(at ?? max) - 1];
   const hunt = card.kind === 'menace' && !saw, turned = withTurn(card.fen, card.color === 'w' ? 'b' : 'w');
+  const past = at === null ? null : at === max ? (hunt ? turned : card.fen) : lastStep?.after || START;
   const fen = past || r?.after || (hunt ? turned : card.fen);
   const next = () => { const row = missed ? 0 : (run.row || 0) + 1; setR(null); setMissed(false); setSaw(false); setRun({ ...run, row, top: Math.max(run.top || 0, row), marks: [...(run.marks || []), !missed], i: run.i + 1, good: run.good + (missed ? 0 : 1) }); };
 
@@ -71,6 +74,7 @@ function Session({ run, setRun, first, more }) {
     setR({ san: t.san, uci, after: t.fen, hunt: true, st: ok ? 'ok' : 'non', text: ok ? whyGood(turned, uci, onlyMate(l?.s), l?.pv).text : 'Ce coup ne te ferait pas grand mal. Regarde ses échecs, puis ses prises, puis ce qui vise ton roi.' });
   }
   async function revealThreat() {
+    setAt(null);
     if (!missed) { answer(card, false); setMissed(true); }
     const { l } = await isThreat(card, card.threat), t = play(turned, card.threat);
     setR({ san: t.san, uci: card.threat, after: t.fen, hunt: true, st: 'vu', text: whyGood(turned, card.threat, onlyMate(l?.s), l?.pv).text });
@@ -102,6 +106,7 @@ function Session({ run, setRun, first, more }) {
     setR({ ...base, st: 'non', g: grade(loss), reply, text: whyBad(card.fen, uci, reply).text });
   }
   async function reveal() {
+    setAt(null);
     if (!missed) { answer(card, false); setMissed(true); }
     const e = await evaluate(card.fen);
     const u = card.kind === 'repertoire' && rep[0] ? rep[0].uci : e.lines[0].uci;
@@ -115,12 +120,12 @@ function Session({ run, setRun, first, more }) {
     <Bar run={run} />
     <div class="split">
       <div class="left"><div class="bw nobar"><Board fen={fen} flip={(card.color === 'b') !== flip} onMove={hunt ? onThreat : onMove} movable={!r && !past} last={r && !past ? [r.uci.slice(0, 2), r.uci.slice(2, 4)] : lastStep && [lastStep.uci.slice(0, 2), lastStep.uci.slice(2, 4)]} arrows={past ? [] : r?.st === 'non' && r.reply ? [{ uci: r.reply.pv[0], kind: 'bad' }] : saw && !r ? [{ uci: card.threat, kind: 'bad' }] : []} mark={!past && r?.st && r.st !== 'autre' ? { sq: r.uci.slice(2, 4), kind: r.st === 'non' ? 'no' : 'yes' } : null} /></div>
-        <Steps i={i} max={max} go={look} flip={() => setFlip(!flip)} extra={past && <button class="primary" onClick={() => setAt(null)}>Revenir à l'exercice</button>} />
-        <p class="moves path" ref={list}>{card.path.map((s, k) => <button key={k} class={k === i - 1 ? 'on' : ''} onClick={() => look(k + 1)}>{k % 2 ? '' : `${k / 2 + 1}. `}{fmt(s)}</button>)}</p></div>
+        <Steps i={i} max={end} go={look} flip={() => setFlip(!flip)} extra={past && <button class="primary" onClick={() => setAt(null)}>Revenir à l'exercice</button>} />
+        <p class="moves path" ref={list}>{card.path.map((s, k) => <button key={k} class={k === i - 1 ? 'on' : ''} onClick={() => look(k + 1)}>{k % 2 ? '' : `${k / 2 + 1}. `}{fmt(s)}</button>)}{r?.after && <button class={i === end ? 'on' : ''} onClick={() => look(end)}>{r.hunt || max % 2 ? '' : `${max / 2 + 1}. `}{fmt(r.san)}</button>}</p></div>
       <div class="right" aria-live="polite"><section class="panel">
         {!r && hunt && <><h2>Joue le coup que tu redoutes</h2><p>Déplace une pièce {card.color === 'w' ? 'noire' : 'blanche'} : quelle est la menace ?{card.mate ? ' Ton roi est concerné.' : ''}</p><button onClick={revealThreat}>Voir la menace</button></>}
         {r?.hunt && <><h2><San>{r.san}</San> {r.st === 'ok' && <span class="ok">Bien vu</span>}{r.st === 'vu' && <span class="mut">sa menace</span>}</h2><p>{r.text}{r.uci === card.threat && card.real ? " Dans ta partie, c'est ce qu'il a joué." : ''}</p>
-          <div class="acts">{r.st === 'non' ? <><button class="primary" onClick={() => setR(null)}>Réessayer</button><button onClick={revealThreat}>Voir la menace</button></> : <button class="primary" onClick={() => { setSaw(true); setR(null); }}>Trouver la parade</button>}</div></>}
+          <div class="acts">{r.st === 'non' ? <><button class="primary" onClick={retry}>Réessayer</button><button onClick={revealThreat}>Voir la menace</button></> : <button class="primary" onClick={() => { setSaw(true); retry(); }}>Trouver la parade</button>}</div></>}
         {!r && !hunt && <><h2>{card.color === 'w' ? 'Les blancs jouent' : 'Les noirs jouent'}</h2>
           {card.kind === 'ouverture' && <p>Tu es arrivé ici et tu as joué <San>{played}</San> {plural(card.n, 'fois', 'fois')}. Stockfish préfère autre chose.{card.again ? ' Tu l\'avais corrigé, puis tu l\'as rejoué en partie.' : ''}</p>}
           {card.kind === 'menace' && <p>La flèche rouge montre sa menace. Dans ta partie, tu avais joué <San>{played}</San>.</p>}
@@ -129,7 +134,7 @@ function Session({ run, setRun, first, more }) {
           <button onClick={reveal}>Voir la réponse</button></>}
         {r?.wait && <><h2><San>{r.san}</San></h2><p class="mut">Stockfish vérifie…</p></>}
         {r?.st && !r.hunt && <><h2><San>{r.san}</San> {r.g && <Badge g={r.g} />}{r.st === 'vu' && <span class="mut">la réponse</span>}</h2><p>{r.text}</p>{(r.st === 'ok' || r.st === 'vu') && <Progress id={card.id} />}
-          <div class="acts">{r.st === 'ok' || r.st === 'vu' ? <button class="primary" onClick={next}>Position suivante</button> : <button class="primary" onClick={() => setR(null)}>Réessayer</button>}
+          <div class="acts">{r.st === 'ok' || r.st === 'vu' ? <button class="primary" onClick={next}>Position suivante</button> : <button class="primary" onClick={retry}>Réessayer</button>}
             {r.st === 'non' && <button onClick={reveal}>Voir la réponse</button>}
             <button class="ghost" onClick={() => nav('labo', { color: card.color, path: card.path })}>Explorer au labo</button></div></>}
       </section><button class="ghost small" onClick={() => { dropCard(card.id); setR(null); setMissed(false); setSaw(false); setRun({ ...run, list: run.list.filter((c) => c !== card) }); }}>Ne plus me proposer cette position</button></div>
