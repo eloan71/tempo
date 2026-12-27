@@ -17,6 +17,9 @@ import { sound } from './lib/fx.js';
 
 const PAGES = { coach: ['Coach', 'coach', Coach], labo: ['Labo', 'lab', Lab], jouer: ['Jouer', 'play', Play], ouvertures: ['Ouvertures', 'book', Openings], entrainement: ['Entraînement', 'train', Train], repertoire: ['Répertoire', 'tree', Repertoire], parties: ['Parties', 'games', Games], reglages: ['Réglages', 'gear', Settings], partie: [null, null, Game] };
 
+import { Cloud } from './ui/cloud.jsx';
+import * as cloud from './lib/cloud.js';
+
 function Settings({ p }) {
   const [tab, setTab] = useState(p?.tab || 'general');
   useStore();
@@ -25,6 +28,7 @@ function Settings({ p }) {
   const head = <header><h1>Réglages</h1><Tabs label="Rubrique" value={tab} onChange={setTab} items={[['general', 'Général'], ['themes', 'Thèmes']]} /></header>;
   if (tab === 'themes') return <div class="page">{head}<Looks /></div>;
   return <div class="page narrow">{head}
+    <Cloud />
     <section class="form"><h2>Comptes</h2>
       <label class="field">Pseudo chess.com<input value={cc} spellcheck={false} onInput={(e) => setCc(e.target.value)} onChange={() => setSettings({ chesscom: cc.trim() })} /></label>
       <label class="field">Pseudo Lichess<input value={li} spellcheck={false} onInput={(e) => setLi(e.target.value)} onChange={() => setSettings({ lichess: li.trim() })} /></label>
@@ -36,7 +40,7 @@ function Settings({ p }) {
       <p class="mut">L'analyse de fond utilise {plural(background.size, 'cœur')} sur {cores}.</p></section>
     <section class="form"><h2>Affichage</h2>
       <label class="field">Notation des coups<select value={s.notation} onChange={(e) => setSettings({ notation: e.target.value })}><option value="fr">Française (Cf3, Fc4)</option><option value="en">Anglaise (Nf3, Bc4)</option></select></label></section>
-    <section class="form"><h2>Tes données</h2><p>Tout est enregistré dans ce navigateur, sur cet ordinateur. Fais une sauvegarde avant de changer de navigateur ou de vider ses données.</p>
+    <section class="form"><h2>Tes données</h2><p>Tout est enregistré dans ce navigateur, sur cet appareil. Fais une sauvegarde avant de changer de navigateur ou de vider ses données.</p>
       <div class="acts"><button onClick={async () => save(`tempo-sauvegarde-${new Date().toLocaleDateString('sv')}.json`, JSON.stringify(await dump()), 'application/json')}>Télécharger une sauvegarde</button>
         <label class="btn">Restaurer une sauvegarde<input type="file" accept=".json" onChange={async (e) => { try { await restore(JSON.parse(await e.target.files[0].text())); location.reload(); } catch (x) { S.notice = x instanceof SyntaxError ? 'Ce fichier est illisible.' : x.message; bump(); } }} /></label>
         <button class="danger" onClick={() => (sure ? wipe() : setSure(true))}>{sure ? 'Confirmer : tout supprimer' : 'Tout supprimer'}</button></div></section>
@@ -60,6 +64,7 @@ function App() {
 init().then(async () => {
   document.documentElement.dataset.theme = themeOf(S.settings);
   render(<App />, document.getElementById('app'));
+  await cloud.start(); // la progression des autres appareils d'abord
   // Toute première ouverture : le pseudo est connu, on importe sans attendre de clic.
   if (!S.games.length && !S.settings.lastSync && !S.settings.asked && S.settings.chesscom) {
     setSettings({ asked: true });

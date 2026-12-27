@@ -1,5 +1,5 @@
 // Petite couche au-dessus d'IndexedDB : la base de données intégrée au navigateur.
-// Tout reste sur ton ordinateur, rien n'est envoyé ailleurs.
+// Tout reste sur ton appareil, sauf si tu actives la synchro (cloud.js).
 const STORES = ['games', 'evals', 'cards', 'reviews', 'kv'];
 let dbp;
 
@@ -31,6 +31,7 @@ export const clear = (s) => tx(s, 'readwrite', (o) => { o.clear(); });
 export async function dump() {
   const out = { app: 'tempo-echecs', version: 1, date: new Date().toISOString() };
   for (const s of STORES) out[s] = await all(s);
+  out.kv = out.kv.filter((x) => x.id !== 'sync'); // la clé GitHub ne sort jamais dans une sauvegarde
   return out;
 }
 
@@ -38,7 +39,8 @@ export async function restore(data) {
   if (data?.app !== 'tempo-echecs') throw new Error("Ce fichier n'est pas une sauvegarde Tempo.");
   for (const s of STORES) if (data[s] !== undefined && !Array.isArray(data[s])) throw new Error('Sauvegarde abîmée : rien n\'a été modifié.');
   // Une seule transaction pour tout : si un élément est abîmé, le navigateur annule et tes données actuelles restent.
-  const db = await open();
+  const db = await open(), sync = (await all('kv')).filter((x) => x.id === 'sync').map((x) => ({ ...x, since: new Date().toLocaleDateString('sv') }));
+  if (data.kv) data = { ...data, kv: [...data.kv.filter((x) => x.id !== 'sync'), ...sync] };
   await new Promise((ok, ko) => {
     const t = db.transaction(STORES, 'readwrite');
     t.oncomplete = ok;

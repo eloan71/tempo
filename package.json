@@ -19,7 +19,9 @@
     "@fontsource/young-serif": "^5.3.1",
     "chess.js": "^1.4.0",
     "esbuild": "^0.28.2",
-    "preact": "^11.3.0"
+    "jsqr": "^1.4.0",
+    "preact": "^11.3.0",
+    "qrcode-generator": "^2.0.4"
   },
   "devDependencies": {
     "puppeteer-core": "^26.3.0"

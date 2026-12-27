@@ -38,6 +38,7 @@ function Welcome() {
       <label class="field">Pseudo Lichess, si tu en as un<input value={li} onInput={(e) => setLi(e.target.value)} autocomplete="off" spellcheck={false} /></label>
       <div class="acts"><button class="primary" disabled={!!j || !(cc.trim() || li.trim())}>{j ? `${j.done} parties reçues…` : 'Importer mes parties'}</button><PgnPicker /></div>
     </form>
+    <p>Tempo est déjà sur ton PC ? <button class="link" onClick={() => nav('reglages')}>Récupère ta progression</button></p>
     <p class="mut">Pas envie d'attendre ? Le <button class="link" onClick={() => nav('labo')}>labo</button> marche déjà sans aucune partie.</p></div><Loop />
   </div>;
 }

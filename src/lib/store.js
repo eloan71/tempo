@@ -13,6 +13,8 @@ export const S = {
   loaded: false, error: null, games: [], evals: new Map(), cards: new Map(), reviews: new Map(),
   rep: { w: {}, b: {} }, jobs: [],
   log: {}, // activité par jour, pour le plan du coach
+  logs: {}, since: null, // activité des autres appareils, et date du début de la synchro
+  repT: { w: {}, b: {} }, setT: {}, // dates de modification, pour la synchro
   settings: {
     chesscom: PSEUDO, lichess: '', max: 500, lastSync: 0, classes: ['blitz', 'rapid', 'classical', 'daily'],
     openingPly: 24, depth: 14, notation: 'fr', theme: 'boiserie', board: 'auto', pieces: 'auto', sound: true,
@@ -32,7 +34,8 @@ export async function init() {
     const [g, e, c, r, kv] = await Promise.all(['games', 'evals', 'cards', 'reviews', 'kv'].map(db.all));
     S.games = g.sort((a, b) => b.date - a.date);
     S.evals = new Map(e.map((x) => [x.id, x])); S.cards = new Map(c.map((x) => [x.id, x])); S.reviews = new Map(r.map((x) => [x.id, x]));
-    for (const { id, v } of kv) { if (id === 'settings') Object.assign(S.settings, v); else if (id === 'rep') S.rep = v; else if (id === 'log') S.log = v; else if (id === 'play') S.play = v; }
+    for (const { id, v } of kv) { if (id === 'settings') Object.assign(S.settings, v); else if (id === 'rep') S.rep = v; else if (id === 'log') S.log = v; else if (id === 'play') S.play = v; else if (id === 'logs') S.logs = v; else if (id === 'repT') S.repT = v; else if (id === 'setT') S.setT = v; }
+    stampRep(1);
     // Une seule fois : les positions ratées ces dernières heures attendent demain (avant, elles revenaient aussitôt).
     if (!S.settings.retry1) { S.settings.retry1 = true; db.put('kv', { id: 'settings', v: S.settings }); for (const c of S.cards.values()) if (c.miss && !c.box && Date.now() - c.due < DAY / 2) saveCard({ ...c, due: Date.now() + DAY * .75 }); }
     if (!S.settings.look2) Object.assign(S.settings, { theme: 'boiserie', board: 'auto', pieces: 'auto', look2: true }); // thème par défaut
@@ -44,20 +47,36 @@ export async function init() {
   bump();
 }
 const kv = (id, v) => db.put('kv', { id, v });
-export function setSettings(p) { Object.assign(S.settings, p); setNotation(S.settings.notation === 'fr'); kv('settings', S.settings); bump(); }
+// Appelé à chaque changement à partager avec tes autres appareils.
+let touch = () => {};
+export const onTouch = (f) => { touch = f; };
+// Réglages propres à l'appareil : ils ne se synchronisent pas.
+const LOCAL = ['lastSync', 'asked', 'retry1', 'look2', 'max', 'depth', 'sound'];
+export function setSettings(p) {
+  const k = Object.keys(p).filter((x) => !LOCAL.includes(x) && JSON.stringify(p[x]) !== JSON.stringify(S.settings[x]));
+  if (k.length) { for (const x of k) S.setT[x] = Date.now(); kv('setT', S.setT); touch(); }
+  Object.assign(S.settings, p); setNotation(S.settings.notation === 'fr'); kv('settings', S.settings); bump(); }
 
 const today = () => new Date().toLocaleDateString('sv');
-export function logDone(what, n = 1) { const d = (S.log[today()] ||= {}); d[what] = (d[what] || 0) + n; kv('log', S.log); bump(); }
-export const doneToday = (what) => S.log[today()]?.[what] || 0;
+export function logDone(what, n = 1) { const d = (S.log[today()] ||= {}); d[what] = (d[what] || 0) + n; kv('log', S.log); touch(); bump(); }
+// Activité d'un jour, tous appareils confondus. Avant le début de la synchro, les journaux peuvent être des copies : on prend le plus rempli.
+function dayLog(d) {
+  const out = {}, copy = {};
+  for (const { log, since } of [{ log: S.log, since: S.since }, ...Object.values(S.logs)]) for (const [k, n] of Object.entries(log[d] || {})) if (since && d > since) out[k] = (out[k] || 0) + n; else copy[k] = Math.max(copy[k] || 0, n);
+  for (const k in copy) out[k] = (out[k] || 0) + copy[k];
+  return Object.keys(out).length ? out : null;
+}
+const logDays = () => new Set([S.log, ...Object.values(S.logs).map((x) => x.log)].flatMap(Object.keys));
+export const doneToday = (what) => dayLog(today())?.[what] || 0;
 
 // Jours d'entraînement d'affilée (aujourd'hui compte dès le premier exercice).
 export function streak() {
   const day = (k) => { const d = new Date(); d.setDate(d.getDate() - k); return d.toLocaleDateString('sv'); };
-  let n = 0, k = S.log[day(0)] ? 0 : 1;
-  while (S.log[day(k)]) { n++; k++; }
+  let n = 0, k = dayLog(day(0)) ? 0 : 1;
+  while (dayLog(day(k))) { n++; k++; }
   // Semaine du lundi au dimanche : `past` = nombre de jours écoulés depuis lundi.
   const past = (new Date().getDay() + 6) % 7;
-  return { n, week: Array.from({ length: 7 }, (_, i) => ({ d: day(past - i), on: !!S.log[day(past - i)], now: i === past, later: i > past })) };
+  return { n, week: Array.from({ length: 7 }, (_, i) => ({ d: day(past - i), on: !!dayLog(day(past - i)), now: i === past, later: i > past })) };
 }
 
 // ---------- Tâches de fond ----------
@@ -226,7 +245,7 @@ export function makeOpeningCards() {
     const old = S.cards.get(e.id);
     if (old) {
       // Corrigé à l'entraînement, puis rejoué dans une vraie partie : on repart de zéro.
-      if (leakState(e).k === 'again') saveCard({ ...old, n: e.move.n, box: 0, ok: 0, shown: 0, due: Date.now(), again: true });
+      if (leakState(e).k === 'again') saveCard({ ...old, n: e.move.n, box: 0, ok: 0, shown: 0, due: Date.now(), again: true, at: Date.now() });
       else if (old.n !== e.move.n) saveCard({ ...old, n: e.move.n });
       continue;
     }
@@ -265,11 +284,11 @@ export const dueIn = (k) => shuffle(dueCards((c) => groupOf(c) === k));
 export function answer(card, ok) {
   const c = S.cards.get(card.id) || card;
   const box = ok ? Math.min(c.box + 1, STEPS.length - 1) : 0;
-  saveCard({ ...c, box, ok: ok ? Date.now() : 0, again: ok ? false : c.again, seen: c.seen + 1, miss: c.miss + (ok ? 0 : 1), due: Date.now() + (ok ? STEPS[box] : 1) * DAY - DAY / 4 }); // ratée : elle revient le lendemain, pas dans la session suivante
+  saveCard({ ...c, at: Date.now(), box, ok: ok ? Date.now() : 0, again: ok ? false : c.again, seen: c.seen + 1, miss: c.miss + (ok ? 0 : 1), due: Date.now() + (ok ? STEPS[box] : 1) * DAY - DAY / 4 }); // ratée : elle revient le lendemain, pas dans la session suivante
   logDone('cartes');
   logDone(groupOf(c));
 }
-export const dropCard = (id) => { const c = S.cards.get(id); if (c) { saveCard({ ...c, off: true }); bump(); } };
+export const dropCard = (id) => { const c = S.cards.get(id); if (c) { saveCard({ ...c, off: true, at: Date.now() }); touch(); bump(); } };
 export const cardsOf = (f = () => true) => [...S.cards.values()].filter((c) => !c.off && f(c));
 export const dueCards = (f = () => true) => cardsOf((c) => c.due <= Date.now() && f(c)).sort((a, b) => b.miss - a.miss || (b.n || 1) * (b.loss || 1) - (a.n || 1) * (a.loss || 1));
 
@@ -277,7 +296,20 @@ export const dueCards = (f = () => true) => cardsOf((c) => c.due <= Date.now() &
 // rep[couleur][position] = { fen, path, moves: [{san, uci, to}] }
 export const repAt = (color, key) => S.rep[color][key];
 export const repMine = (color, key) => { const n = S.rep[color][key]; return n && turnOf(n.fen) === color ? n.moves : []; };
-const saveRep = () => kv('rep', S.rep);
+const saveRep = () => { stampRep(Date.now()); kv('rep', S.rep); touch(); };
+// Note la date de chaque position ajoutée, modifiée ou retirée depuis le dernier enregistrement.
+const snap = { w: {}, b: {} };
+function stampRep(t) {
+  let hit = false;
+  for (const c of ['w', 'b']) {
+    const now = Object.fromEntries(Object.entries(S.rep[c]).map(([k, n]) => [k, JSON.stringify(n.moves)]));
+    // Au démarrage (t = 1), on ne date que les positions jamais vues.
+    for (const k in now) if (t === 1 ? !S.repT[c][k] : now[k] !== snap[c][k]) { S.repT[c][k] = t; hit = true; }
+    if (t !== 1) for (const k in snap[c]) if (!(k in now)) { S.repT[c][k] = t; hit = true; }
+    snap[c] = now;
+  }
+  if (hit) kv('repT', S.repT);
+}
 
 function link(color, fen, path, san, auto) {
   const r = play(fen, san);
@@ -290,7 +322,7 @@ function link(color, fen, path, san, auto) {
   if (had && !auto) delete had.auto;
   if (!had) {
     n.moves.push({ san: r.san, uci: r.uci, to: keyOf(r.fen), ...(auto && { auto }) });
-    if (turnOf(fen) === color) { const id = `rep:${color}:${k}`; if (!S.cards.get(id) || S.cards.get(id).off) saveCard(newCard({ id, kind: 'repertoire', color, fen, path })); }
+    if (turnOf(fen) === color) { const id = `rep:${color}:${k}`; if (!S.cards.get(id) || S.cards.get(id).off) { const old = S.cards.get(id); saveCard(newCard({ id, kind: 'repertoire', color, fen, path, ...(old && { at: Date.now() }) })); } }
   }
   return r;
 }
@@ -317,11 +349,11 @@ function prune(color) {
   while (q.length) { const k = q.pop(); if (ok.has(k)) continue; ok.add(k); S.rep[color][k]?.moves.forEach((m) => q.push(m.to)); }
   for (const k of Object.keys(S.rep[color])) if (!ok.has(k) || !S.rep[color][k].moves.length) {
     delete S.rep[color][k];
-    const c = S.cards.get(`rep:${color}:${k}`); if (c) saveCard({ ...c, off: true });
+    const c = S.cards.get(`rep:${color}:${k}`); if (c) saveCard({ ...c, off: true, at: Date.now() });
   }
   saveRep(); bump();
 }
-export function clearRep(color) { for (const k of Object.keys(S.rep[color])) { const c = S.cards.get(`rep:${color}:${k}`); if (c) saveCard({ ...c, off: true }); } S.rep[color] = {}; saveRep(); bump(); }
+export function clearRep(color) { for (const k of Object.keys(S.rep[color])) { const c = S.cards.get(`rep:${color}:${k}`); if (c) saveCard({ ...c, off: true, at: Date.now() }); } S.rep[color] = {}; saveRep(); bump(); }
 
 // Un chapitre qui démarre au milieu d'une partie ne peut pas être relié au départ : on le laisse de côté.
 const fromStart = (text) => parsePgn(text).filter((g) => !g.headers.FEN || keyOf(g.headers.FEN) === keyOf(START));
@@ -716,7 +748,7 @@ export async function isThreat(card, uci) {
 // ---------- Parties contre Stockfish et bilan de la semaine ----------
 // La partie en cours contre le bot, gardée d'un rechargement à l'autre.
 export function keepPlay(g) { S.play = g && { color: g.color, lvl: g.lvl, base: g.base, sans: g.sans, from: g.from, end: g.end, id: g.id }; kv('play', S.play || null); }
-export async function saveOwnGame(g) { await db.put('games', g); S.games = [g, ...S.games]; bump(); }
+export async function saveOwnGame(g) { await db.put('games', g); S.games = [g, ...S.games]; touch(); bump(); }
 export function week() {
   const DAYS = 7 * DAY, now = Date.now(), out = [];
   for (const k of [0, 1]) {
@@ -727,7 +759,7 @@ export function week() {
     const main = Object.entries(L.reduce((o, g) => ({ ...o, [g.cls]: (o[g.cls] || 0) + 1 }), {})).sort((a, b) => b[1] - a[1])[0]?.[0];
     const cls = out[0]?.main || main; // même cadence pour les deux semaines, sinon la comparaison n'a pas de sens
     const rs = L.filter((g) => g.cls === cls && g.myR);
-    let ex = 0; for (const [d, v] of Object.entries(S.log)) if (inside(new Date(d + 'T12:00').getTime())) ex += (v.cartes || 0) + (v.labo || 0);
+    let ex = 0; for (const d of logDays()) if (inside(new Date(d + 'T12:00').getTime())) { const v = dayLog(d); ex += (v.cartes || 0) + (v.labo || 0); }
     out.push({ n: L.length, w: L.filter((g) => g.res === 'w').length, l: L.filter((g) => g.res === 'l').length, d: L.filter((g) => g.res === 'd').length, main, rating: rs[0]?.myR, acc: R.length ? Math.round(R.reduce((s, g) => s + (S.reviews.get(g.id).acc[g.color] || 0), 0) / R.length) : null, read: R.length, tags, ex });
   }
   return out;
@@ -740,5 +772,60 @@ export async function afterImport() {
   if (done && dueCards((c) => groupOf(c) === 'partie' && !c.shown).length < 24) { await reviewMany(done + 20); await makeThreats(); }
   await reviewPast();
 }
+// ---------- Synchro entre appareils ----------
+// Date de la dernière vraie action sur une carte. Les cartes d'avant la synchro n'en ont pas : on la retrouve d'après la prochaine révision.
+const cardAt = (c) => c.at || (c.seen ? c.due - ((c.box ? STEPS[c.box] : 1) - .25) * DAY : c.off ? 1 : 0);
+const setAt = (k) => S.setT[k] || (JSON.stringify(S.settings[k]) !== DEFAULTS[k] ? 1 : 0);
+const DEFAULTS = Object.fromEntries(Object.entries(S.settings).map(([k, v]) => [k, JSON.stringify(v)]));
+const sorted = (o) => Object.fromEntries(Object.entries(o).sort(([a], [b]) => (a < b ? -1 : 1)));
+
+// Ce qui part en ligne : seulement ce que tu as fait. Les parties chess.com et les analyses se retrouvent sur chaque appareil.
+export function exportState() {
+  const rep = {};
+  for (const c of ['w', 'b']) rep[c] = sorted(Object.fromEntries(Object.entries(S.repT[c]).map(([k, t]) => [k, [t, S.rep[c][k] || null]])));
+  return {
+    settings: sorted(Object.fromEntries(Object.keys(S.settings).filter((k) => !LOCAL.includes(k) && setAt(k)).map((k) => [k, [setAt(k), S.settings[k]]]))),
+    log: sorted(S.log), rep,
+    cards: sorted(Object.fromEntries([...S.cards.values()].filter((c) => c.seen || c.off || c.kind === 'repertoire').map(({ shown, ...c }) => [c.id, c]))),
+    games: sorted(Object.fromEntries(S.games.filter((g) => g.src === 'tempo').map((g) => [g.id, g]))),
+  };
+}
+export async function mergeState(d, own) {
+  const cards = [], games = [], K = (x) => JSON.stringify(x);
+  for (const [id, b] of Object.entries(d.cards || {})) {
+    const a = S.cards.get(id), ta = a ? cardAt(a) : -1, tb = cardAt(b);
+    if (tb > ta || (tb === ta && K(b) > K({ ...a, shown: undefined }))) { const c = { ...b, ...(a?.shown && { shown: a.shown }), n: Math.max(a?.n || 1, b.n || 1) }; S.cards.set(id, c); cards.push(c); }
+  }
+  const have = new Set(S.games.map((g) => g.id));
+  for (const g of Object.values(d.games || {})) if (!have.has(g.id)) games.push(g);
+  let rep = false, set = false;
+  for (const c of ['w', 'b']) for (const [k, [t, n]] of Object.entries(d.rep?.[c] || {})) {
+    const mine = S.repT[c][k] || 0, cur = S.rep[c][k];
+    if (t < mine || (t === mine && K(n?.moves) === K(cur?.moves))) continue;
+    let next = n;
+    // Même date des deux côtés (répertoires d'avant la synchro) : on réunit les coups. De ton côté, ton choix passe devant celui de Tempo.
+    if (t === mine && n && cur) {
+      const M = new Map(); for (const m of [...cur.moves, ...n.moves]) if (!M.has(m.uci) || M.get(m.uci).auto) M.set(m.uci, m);
+      let moves = [...M.values()].sort((x, y) => (x.uci < y.uci ? -1 : 1));
+      if (turnOf(n.fen) === c && moves.some((m) => !m.auto)) moves = moves.filter((m) => !m.auto);
+      next = { ...cur, moves };
+      if (K(moves) === K(cur.moves)) continue;
+    } else if (t === mine && !n) continue;
+    if (next) S.rep[c][k] = next; else delete S.rep[c][k];
+    S.repT[c][k] = t; rep = true;
+  }
+  for (const [k, [t, v]] of Object.entries(d.settings || {})) {
+    if (LOCAL.includes(k) || t < setAt(k) || K(v) === K(S.settings[k]) || (t === setAt(k) && K(v) < K(S.settings[k]))) continue;
+    S.settings[k] = v; S.setT[k] = t; set = true;
+  }
+  if (own) { for (const [day, o] of Object.entries(d.log || {})) for (const [k, n] of Object.entries(o)) { const l = (S.log[day] ||= {}); l[k] = Math.max(l[k] || 0, n); } kv('log', S.log); }
+  else { S.logs[d.dev] = { log: d.log || {}, since: d.since }; kv('logs', S.logs); }
+  if (cards.length) await db.put('cards', cards);
+  if (games.length) { await db.put('games', games); S.games = [...S.games, ...games].sort((a, b) => b.date - a.date); }
+  if (rep) { for (const c of ['w', 'b']) snap[c] = Object.fromEntries(Object.entries(S.rep[c]).map(([k, n]) => [k, K(n.moves)])); await kv('rep', S.rep); await kv('repT', S.repT); }
+  if (set) { setNotation(S.settings.notation === 'fr'); await kv('settings', S.settings); await kv('setT', S.setT); }
+  bump();
+}
+
 export async function wipe() { for (const s of ['games', 'evals', 'cards', 'reviews', 'kv']) await db.clear(s); location.reload(); }
 export { fmt };
