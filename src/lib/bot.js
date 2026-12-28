@@ -25,7 +25,18 @@ export const LEVELS = [
   { id: '2300', name: 'Très fort', miss: 0, slack: 0.4, naive: 0, depth: 14, wide: 3 },
   { id: 'max', name: 'Stockfish à fond' },
 ];
+const LIMIT = 3000;
 const pickBy = (list, w) => { let r = Math.random() * list.reduce((s, x) => s + w(x), 0); return list.find((x) => (r -= w(x)) <= 0) || list[0]; };
+
+// Un coup naturel : développer, prendre, faire échec, roquer. Pas de promenade du roi ni de tour qui se tortille.
+const natural = (ply, check) => (x) => { const m = x.m; return (m.captured ? 2 : 1) * (/\+/.test(m.san) ? 1.4 : 1) * (/O-O/.test(m.san) ? 3 : 1) * (/[nb]/.test(m.piece) && /[18]/.test(m.from[1]) ? 1.8 : 1) * (m.piece === 'k' && !/O/.test(m.san) && !check && ply < 60 ? 0.15 : 1) * (m.piece === 'p' && /[ah]/.test(m.from[0]) ? 0.5 : 1) * (m.piece === 'r' && ply < 30 ? 0.6 : 1); };
+// Tous les coups adverses, du plus humain au moins humain, avec ce qu'ils coûtent. Toujours le même ordre : une ligne expliquée se rejoue à l'identique.
+export async function human(fen, pool = rival) {
+  const c = new Chess(fen), ply = (c.moveNumber() - 1) * 2 + (c.turn() === 'b' ? 1 : 0), nat = natural(ply, c.inCheck());
+  const M = new Map(c.moves({ verbose: true }).map((m) => [m.from + m.to + (m.promotion || ''), m]));
+  const { lines } = await pool.run({ fen, movetime: LIMIT, depth: 10, multipv: Math.min(30, M.size) });
+  return lines.filter((l) => M.has(l.uci)).map((l) => { const x = { uci: l.uci, s: l.s, loss: win(lines[0].s) - win(l.s), m: M.get(l.uci) }; return { ...x, san: x.m.san, nat: nat(x) }; }).sort((a, b) => b.nat - a.nat || a.loss - b.loss);
+}
 
 // Trois secondes au plus par coup. Si le moteur plante, on recommence avec un neuf ; au pire, il joue un coup simple.
 export async function botPlay(fen, id) {
@@ -33,7 +44,6 @@ export async function botPlay(fen, id) {
   const m = new Chess(fen).moves({ verbose: true }).sort((a, b) => 'pnbrq'.indexOf(b.captured) - 'pnbrq'.indexOf(a.captured))[0];
   return m.from + m.to + (m.promotion || '');
 }
-const LIMIT = 3000;
 export async function botMove(fen, id, pool = rival) {
   const lv = LEVELS.find((l) => l.id === id) || LEVELS.find((l) => l.id === '1000');
   if (lv.miss === undefined) return (await pool.run({ fen, depth: 17, movetime: LIMIT })).lines[0].uci;
@@ -43,8 +53,7 @@ export async function botMove(fen, id, pool = rival) {
   const top = win(lines[0].s);
   const list = lines.filter((l) => legal.has(l.uci)).map((l) => ({ uci: l.uci, s: l.s, loss: top - win(l.s), m: legal.get(l.uci) }));
   if (list.length === 1) return list[0].uci;
-  // Un coup naturel : développer, prendre, faire échec, roquer. Pas de promenade du roi ni de tour qui se tortille.
-  const nat = (x) => { const m = x.m; return (m.captured ? 2 : 1) * (/\+/.test(m.san) ? 1.4 : 1) * (/O-O/.test(m.san) ? 3 : 1) * (/[nb]/.test(m.piece) && /[18]/.test(m.from[1]) ? 1.8 : 1) * (m.piece === 'k' && !/O/.test(m.san) && !check && ply < 60 ? 0.15 : 1) * (m.piece === 'p' && /[ah]/.test(m.from[0]) ? 0.5 : 1) * (m.piece === 'r' && ply < 30 ? 0.6 : 1); };
+  const nat = natural(ply, check);
   // Au début, il suit la théorie : des ouvertures normales, variées.
   if (ply < 10) { const b = list.filter((x) => x.loss < 5 && nameAt(keyOf(x.m.after))); const usual = ply < 2 ? b.filter((x) => /^([edc][45]|Nf[36]|e6|c6|d6|g6)$/.test(x.m.san)) : b, l = usual.length ? usual : b; if (l.length) return pickBy(l, (x) => nat(x) * (ply < 2 && /^[ed][45]$/.test(x.m.san) ? 4 : 1) * Math.exp(-x.loss / 2)).uci; }
   if (Math.random() < lv.miss) {

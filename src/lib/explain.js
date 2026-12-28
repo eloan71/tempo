@@ -3,8 +3,8 @@
 import { Chess, fromUci, turnOf, fmt, pvToSan, line } from './chess.js';
 
 const VAL = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 100 };
-const LE = { p: 'le pion', n: 'le cavalier', b: 'le fou', r: 'la tour', q: 'la dame', k: 'le roi' };
-const UN = { p: 'un pion', n: 'un cavalier', b: 'un fou', r: 'une tour', q: 'la dame', k: 'le roi' };
+export const LE = { p: 'le pion', n: 'le cavalier', b: 'le fou', r: 'la tour', q: 'la dame', k: 'le roi' };
+export const UN = { p: 'un pion', n: 'un cavalier', b: 'un fou', r: 'une tour', q: 'la dame', k: 'le roi' };
 const other = (c) => (c === 'w' ? 'b' : 'w');
 
 export const withTurn = (fen, t) => { const p = fen.split(' '); if (p[1] !== t) p[3] = '-'; p[1] = t; return p.join(' '); };
@@ -38,7 +38,7 @@ function mateInOne(fen, color) {
   return null;
 }
 
-const MAT = (fen, col) => [...fen.split(' ')[0]].reduce((s, ch) => { const v = VAL[ch.toLowerCase()]; return !v || v === 100 ? s : s + ((ch < 'a') === (col === 'w') ? v : -v); }, 0);
+export const MAT = (fen, col) => [...fen.split(' ')[0]].reduce((s, ch) => { const v = VAL[ch.toLowerCase()]; return !v || v === 100 ? s : s + ((ch < 'a') === (col === 'w') ? v : -v); }, 0);
 function materialAfter(fen, pv, col) {
   const c = load(fen);
   let done = 0;

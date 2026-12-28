@@ -39,7 +39,7 @@ async function round() {
     if (d?.app !== 'tempo-synchro') continue;
     if (d.v > 1) throw fail('Un de tes appareils a une version plus récente de Tempo. Recharge celui-ci.', 'old');
     // Mon propre fichier : s'il contient déjà tout, inutile de le renvoyer.
-    if (f.name === mine()) sent = JSON.stringify({ settings: d.settings, log: d.log, rep: d.rep, cards: d.cards, games: d.games });
+    if (f.name === mine()) sent = JSON.stringify({ settings: d.settings, log: d.log, rep: d.rep, lessons: d.lessons, cards: d.cards, games: d.games });
     await mergeState(d, f.name === mine());
     seen[f.name] = f.sha;
     if (f.name !== mine()) C.devices = [...C.devices.filter((x) => x.dev !== d.dev), { dev: d.dev, name: d.name, at: d.at }];

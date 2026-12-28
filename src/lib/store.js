@@ -12,6 +12,8 @@ const DAY = 864e5;
 export const S = {
   loaded: false, error: null, games: [], evals: new Map(), cards: new Map(), reviews: new Map(),
   rep: { w: {}, b: {} }, jobs: [],
+  fill: null, // « Compléter les trous » : en cours ou dernier bilan
+  lessons: {}, // lignes expliquées déjà suivies : { id: { n, at, path } }
   log: {}, // activité par jour, pour le plan du coach
   logs: {}, since: null, // activité des autres appareils, et date du début de la synchro
   repT: { w: {}, b: {} }, setT: {}, // dates de modification, pour la synchro
@@ -34,7 +36,7 @@ export async function init() {
     const [g, e, c, r, kv] = await Promise.all(['games', 'evals', 'cards', 'reviews', 'kv'].map(db.all));
     S.games = g.sort((a, b) => b.date - a.date);
     S.evals = new Map(e.map((x) => [x.id, x])); S.cards = new Map(c.map((x) => [x.id, x])); S.reviews = new Map(r.map((x) => [x.id, x]));
-    for (const { id, v } of kv) { if (id === 'settings') Object.assign(S.settings, v); else if (id === 'rep') S.rep = v; else if (id === 'log') S.log = v; else if (id === 'play') S.play = v; else if (id === 'logs') S.logs = v; else if (id === 'repT') S.repT = v; else if (id === 'setT') S.setT = v; }
+    for (const { id, v } of kv) { if (id === 'settings') Object.assign(S.settings, v); else if (id === 'rep') S.rep = v; else if (id === 'log') S.log = v; else if (id === 'play') S.play = v; else if (id === 'logs') S.logs = v; else if (id === 'repT') S.repT = v; else if (id === 'setT') S.setT = v; else if (id === 'fill') S.fill = v; else if (id === 'lessons') S.lessons = v; }
     stampRep(1);
     // Une seule fois : les positions ratées ces dernières heures attendent demain (avant, elles revenaient aussitôt).
     if (!S.settings.retry1) { S.settings.retry1 = true; db.put('kv', { id: 'settings', v: S.settings }); for (const c of S.cards.values()) if (c.miss && !c.box && Date.now() - c.due < DAY / 2) saveCard({ ...c, due: Date.now() + DAY * .75 }); }
@@ -322,7 +324,7 @@ function link(color, fen, path, san, auto) {
   if (had && !auto) delete had.auto;
   if (!had) {
     n.moves.push({ san: r.san, uci: r.uci, to: keyOf(r.fen), ...(auto && { auto }) });
-    if (turnOf(fen) === color) { const id = `rep:${color}:${k}`; if (!S.cards.get(id) || S.cards.get(id).off) { const old = S.cards.get(id); saveCard(newCard({ id, kind: 'repertoire', color, fen, path, ...(old && { at: Date.now() }) })); } }
+    if (turnOf(fen) === color) { const id = `rep:${color}:${k}`; if (!S.cards.get(id) || S.cards.get(id).off) { const old = S.cards.get(id); saveCard(newCard({ id, kind: 'repertoire', color, fen, path, ...(old && { at: Date.now() }), ...(auto && { due: Date.now() + 30 * DAY }) })); } }
   }
   return r;
 }
@@ -438,7 +440,23 @@ export function buildRep(color, minGames = 3) {
 // retomber dans une position que tu connais, sinon ton coup habituel, sinon le même coup que contre les autres réponses,
 // et Stockfish seulement si aucun de ces coups n'est sain. Stockfish valide toujours (moins de 4 points perdus).
 const SAFE = 4;
-export function completeRep(color) {
+const PER_DAY = 8;
+// Réponses ajoutées jamais travaillées : 8 par jour, les plus fréquentes dans tes parties d'abord.
+function spread(color) {
+  const T = tree(color), n = (c) => T.get(keyOf(c.fen))?.n || 0;
+  const fresh = cardsOf((c) => c.kind === 'repertoire' && c.color === color && !c.seen && repMine(color, keyOf(c.fen)).some((m) => m.auto));
+  fresh.sort((a, b) => n(b) - n(a) || a.path.length - b.path.length || (a.id < b.id ? -1 : 1)).forEach((c, i) => saveCard({ ...c, n: n(c) || 1, due: Date.now() + Math.floor(i / PER_DAY) * DAY }));
+}
+export async function completeRep(color) {
+  S.fill = { color, on: true }; kv('fill', S.fill);
+  const r = await fillGaps(color);
+  // Arrêté ou fini : on garde le bilan à l'écran. Page fermée en route : S.fill reste « on » et le travail reprend à l'ouverture.
+  S.fill = r ? { color, ...r } : null; kv('fill', S.fill); bump();
+  return r;
+}
+export const resumeFill = () => S.fill?.on && !running('build') && repSize(S.fill.color) && completeRep(S.fill.color);
+export const closeFill = () => { S.fill = null; kv('fill', null); bump(); };
+function fillGaps(color) {
   return job('build', 'Je complète ton répertoire', async (j) => {
     const T = tree(color), R = S.rep[color], known = new Set(Object.entries(R).filter(([, n]) => n.moves.some((m) => !m.auto)).map(([k]) => k)), seen = new Set(), bad = [];
     const added = []; // réponses ajoutées, avec la fréquence du coup adverse dans tes parties
@@ -467,7 +485,7 @@ export function completeRep(color) {
       const pick = cand.find((c) => lossOf(r, c.uci) < SAFE) || (r.lines[0] && { uci: r.lines[0].uci, why: 'choix de Stockfish' });
       if (!pick) return [];
       link(color, fen, path, pick.uci, pick.why);
-      added.push({ key, n: g?.n || 0 });
+      added.push({ key, n: g?.n || 0 }); j.added = added.length;
       return [{ uci: pick.uci, extra: extra + 1 }];
     };
     const theirs = async ({ fen, path, extra, rare }) => { // coups adverses à prévoir
@@ -504,12 +522,30 @@ export function completeRep(color) {
     // Un coup adverse resté sans réponse (arrêt en cours de route) n'a rien à faire là.
     for (const n of Object.values(R)) if (turnOf(n.fen) !== color) n.moves = n.moves.filter((m) => !m.auto || R[m.to]?.moves.length);
     prune(color);
-    // Révision étalée : 8 nouvelles réponses par jour, les plus fréquentes d'abord.
-    added.sort((a, b) => b.n - a.n).forEach((a, i) => { const c = S.cards.get(`rep:${color}:${a.key}`); if (c) saveCard({ ...c, n: a.n || 1, due: Date.now() + Math.floor(i / 8) * DAY }); });
+    spread(color);
     bump();
     return { added: added.length, met: added.filter((a) => a.n).length, bad, stopped: j.stop };
   });
 }
+
+// ---------- Lignes expliquées ----------
+// Une ligne = une suite du répertoire jusqu'à son dernier coup prévu. Rangées par ouverture, les plus vues dans tes parties d'abord.
+export function lessonsOf(color) {
+  const R = S.rep[color], T = tree(color), out = [], seen = new Set();
+  const go = (key, path, name, hits) => {
+    const n = R[key], nm = nameAt(key) || name;
+    if (!n?.moves.length || seen.has(key)) { if (path.length > 2 && !seen.has('f' + key)) { seen.add('f' + key); out.push({ id: `${color}:${key}`, color, path, name: nm, n: hits }); } return; }
+    seen.add(key);
+    const mine = turnOf(n.fen) === color;
+    for (const m of n.moves) go(m.to, [...path, m.san], nm, mine ? hits : T.get(key)?.moves.get(m.uci)?.n || 0);
+  };
+  go(keyOf(START), [], null, 0);
+  const G = new Map();
+  for (const l of out) { const f = l.name?.family || 'Autres débuts'; if (!G.has(f)) G.set(f, { name: f, list: [], n: 0 }); const g = G.get(f); g.list.push(l); g.n += l.n; }
+  for (const g of G.values()) g.list.sort((a, b) => b.n - a.n); // à égalité, l'ordre de ton répertoire : les lignes principales d'abord
+  return [...G.values()].sort((a, b) => b.n - a.n || b.list.length - a.list.length);
+}
+export function lessonDone(id, path) { const o = S.lessons[id]; S.lessons[id] = { n: (o?.n || 0) + 1, at: Date.now(), path }; kv('lessons', S.lessons); logDone('lecon'); }
 
 // Compare tes parties au répertoire : où en es-tu sorti, et quels coups adverses n'ont pas de réponse ?
 export function repGaps(color) {
@@ -785,7 +821,7 @@ export function exportState() {
   for (const c of ['w', 'b']) rep[c] = sorted(Object.fromEntries(Object.entries(S.repT[c]).map(([k, t]) => [k, [t, S.rep[c][k] || null]])));
   return {
     settings: sorted(Object.fromEntries(Object.keys(S.settings).filter((k) => !LOCAL.includes(k) && setAt(k)).map((k) => [k, [setAt(k), S.settings[k]]]))),
-    log: sorted(S.log), rep,
+    log: sorted(S.log), rep, lessons: sorted(S.lessons),
     cards: sorted(Object.fromEntries([...S.cards.values()].filter((c) => c.seen || c.off || c.kind === 'repertoire').map(({ shown, ...c }) => [c.id, c]))),
     games: sorted(Object.fromEntries(S.games.filter((g) => g.src === 'tempo').map((g) => [g.id, g]))),
   };
@@ -818,6 +854,9 @@ export async function mergeState(d, own) {
     if (LOCAL.includes(k) || t < setAt(k) || K(v) === K(S.settings[k]) || (t === setAt(k) && K(v) < K(S.settings[k]))) continue;
     S.settings[k] = v; S.setT[k] = t; set = true;
   }
+  let les = false;
+  for (const [id, b] of Object.entries(d.lessons || {})) if (!(S.lessons[id]?.at >= b.at)) { S.lessons[id] = { ...b, n: Math.max(b.n, S.lessons[id]?.n || 0) }; les = true; }
+  if (les) kv('lessons', S.lessons);
   if (own) { for (const [day, o] of Object.entries(d.log || {})) for (const [k, n] of Object.entries(o)) { const l = (S.log[day] ||= {}); l[k] = Math.max(l[k] || 0, n); } kv('log', S.log); }
   else { S.logs[d.dev] = { log: d.log || {}, since: d.since }; kv('logs', S.logs); }
   if (cards.length) await db.put('cards', cards);

@@ -1,6 +1,6 @@
 import { render } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
-import { init, useStore, S, setSettings, wipe, sync, afterImport, bump } from './lib/store.js';
+import { init, useStore, S, setSettings, wipe, sync, afterImport, resumeFill, bump } from './lib/store.js';
 import { dump, restore } from './lib/db.js';
 import { background, cores } from './lib/engine.js';
 import { route, nav, useSlide, Tabs, Icon, CLS, save, plural } from './ui/bits.jsx';
@@ -10,12 +10,13 @@ import { Play } from './ui/play.jsx';
 import { Openings } from './ui/openings.jsx';
 import { Train } from './ui/train.jsx';
 import { Repertoire } from './ui/repertoire.jsx';
+import { Lesson } from './ui/lecon.jsx';
 import { Games, Game } from './ui/games.jsx';
 import { Looks } from './ui/looks.jsx';
 import { themeOf } from './lib/looks.js';
 import { sound } from './lib/fx.js';
 
-const PAGES = { coach: ['Coach', 'coach', Coach], labo: ['Labo', 'lab', Lab], jouer: ['Jouer', 'play', Play], ouvertures: ['Ouvertures', 'book', Openings], entrainement: ['Entraînement', 'train', Train], repertoire: ['Répertoire', 'tree', Repertoire], parties: ['Parties', 'games', Games], reglages: ['Réglages', 'gear', Settings], partie: [null, null, Game] };
+const PAGES = { coach: ['Coach', 'coach', Coach], labo: ['Labo', 'lab', Lab], jouer: ['Jouer', 'play', Play], ouvertures: ['Ouvertures', 'book', Openings], entrainement: ['Entraînement', 'train', Train], repertoire: ['Répertoire', 'tree', Repertoire], parties: ['Parties', 'games', Games], reglages: ['Réglages', 'gear', Settings], partie: [null, null, Game], lecon: [null, null, Lesson] };
 
 import { Cloud } from './ui/cloud.jsx';
 import * as cloud from './lib/cloud.js';
@@ -51,12 +52,12 @@ function Settings({ p }) {
 function App() {
   useStore();
   useEffect(() => { document.documentElement.dataset.theme = themeOf(S.settings); }, [S.settings.theme]);
-  const key = route.page === 'partie' ? 'parties' : route.page, navRef = useSlide('[aria-current]', key + S.settings.theme);
+  const key = ({ partie: 'parties', lecon: 'repertoire' })[route.page] || route.page, navRef = useSlide('[aria-current]', key + S.settings.theme);
   useEffect(() => { if (!S.notice) return; const t = setTimeout(() => { S.notice = null; bump(); }, 7000); return () => clearTimeout(t); }, [S.notice]);
     const Page = PAGES[route.page][2];
   return <><nav aria-label="Principal" ref={navRef}><span class="slide" /><div class="logo">Tempo</div>{Object.entries(PAGES).filter(([, v]) => v[0]).map(([k, [t, ic]]) => <button key={k} aria-current={key === k ? 'page' : undefined} aria-label={t} onClick={() => nav(k)}><Icon n={ic} /><span>{t}</span></button>)}
     <button class="snd" aria-pressed={S.settings.sound !== false} aria-label="Sons" title={S.settings.sound !== false ? 'Couper les sons' : 'Activer les sons'} onClick={() => { setSettings({ sound: S.settings.sound === false }); sound('juste'); }}><Icon n={S.settings.sound !== false ? 'sound' : 'mute'} /><span>{S.settings.sound !== false ? 'Sons activés' : 'Sons coupés'}</span></button></nav>
-    <div class="jobs" role="status">{S.jobs.map((j) => <div key={j.key}><p>{j.label}{j.total ? ` (${j.done}/${j.total})` : j.done ? ` (${j.done})` : ''}</p>{j.total > 0 && <span class="track"><i style={{ width: (j.done / j.total) * 100 + '%' }} /></span>}{['scan', 'review', 'build', 'threats'].includes(j.key) && <button class="link" disabled={j.stop} onClick={() => { j.stop = true; bump(); }}>{j.stop ? 'Arrêt…' : 'Arrêter'}</button>}</div>)}</div>
+    <div class="jobs" role="status">{S.jobs.map((j) => <div key={j.key}><p>{j.label}{j.added !== undefined ? ` : ${plural(j.added, 'réponse ajoutée', 'réponses ajoutées')}` : j.total ? ` (${j.done}/${j.total})` : j.done ? ` (${j.done})` : ''}</p>{j.total > 0 && <span class="track"><i style={{ width: (j.done / j.total) * 100 + '%' }} /></span>}{['scan', 'review', 'build', 'threats'].includes(j.key) && <button class="link" disabled={j.stop} onClick={() => { j.stop = true; bump(); }}>{j.stop ? 'Arrêt…' : 'Arrêter'}</button>}</div>)}</div>
     <main>{S.error && <p class="note err">{S.error}</p>}<Page key={route.k || 0} p={route.p} /></main>
     {S.notice && <div class="toast" role="status">{S.notice}</div>}</>;
 }
@@ -74,5 +75,6 @@ init().then(async () => {
   // Au lancement : récupère les nouvelles parties si la dernière visite date de plus de 10 minutes.
   if (!S.games.length) return;
   if (Date.now() - S.settings.lastSync > 6e5) await sync();
+  resumeFill(); // « Compléter les trous » coupé en route : on reprend
   afterImport(); // reprend aussi une analyse interrompue
 });
