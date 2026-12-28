@@ -16,7 +16,7 @@ import { Looks } from './ui/looks.jsx';
 import { themeOf } from './lib/looks.js';
 import { sound } from './lib/fx.js';
 
-const PAGES = { coach: ['Coach', 'coach', Coach], labo: ['Labo', 'lab', Lab], jouer: ['Jouer', 'play', Play], ouvertures: ['Ouvertures', 'book', Openings], entrainement: ['Entraînement', 'train', Train], repertoire: ['Répertoire', 'tree', Repertoire], parties: ['Parties', 'games', Games], reglages: ['Réglages', 'gear', Settings], partie: [null, null, Game], lecon: [null, null, Lesson] };
+const PAGES = { coach: ['Coach', 'coach', Coach], labo: ['Labo', 'lab', Lab], jouer: ['Jouer', 'play', Play], ouvertures: ['Ouvertures', 'pawn', Openings], entrainement: ['Entraînement', 'train', Train], repertoire: ['Répertoire', 'book', Repertoire], parties: ['Parties', 'games', Games], reglages: ['Réglages', 'gear', Settings], partie: [null, null, Game], lecon: [null, null, Lesson] };
 
 import { Cloud } from './ui/cloud.jsx';
 import * as cloud from './lib/cloud.js';
