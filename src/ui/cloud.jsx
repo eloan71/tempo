@@ -2,7 +2,7 @@
 import { useState } from 'preact/hooks';
 import qrcode from 'qrcode-generator';
 import { C, REPO, link, unlink, syncNow, key } from '../lib/cloud.js';
-import { S, sync, afterImport, useStore } from '../lib/store.js';
+import { useStore } from '../lib/store.js';
 
 const NEW_REPO = `https://github.com/new?name=${REPO}&visibility=private&description=${encodeURIComponent('Ma progression Tempo')}`;
 const NEW_KEY = `https://github.com/settings/personal-access-tokens/new?name=Tempo&description=${encodeURIComponent('Synchro de Tempo')}&expires_in=none&contents=write`;
@@ -33,8 +33,7 @@ export function Cloud() {
   const [text, setText] = useState(''), [err, setErr] = useState(null), [wait, setWait] = useState(false), [qr, setQr] = useState(false), [sure, setSure] = useState(false);
   const go = async (get) => {
     setErr(null); setWait(true);
-    const empty = !S.games.some((g) => g.src !== 'tempo');
-    try { await link(await get()); setText(''); if (empty && S.settings.chesscom && await sync()) afterImport(); } catch (x) { setErr(x.message); }
+    try { await link(await get()); setText(''); } catch (x) { setErr(x.message); }
     setWait(false);
   };
   if (C.on) return <section class="form cloud"><h2>PC et téléphone</h2>

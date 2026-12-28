@@ -1,6 +1,6 @@
 import { render } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
-import { init, useStore, S, setSettings, wipe, sync, afterImport, resumeFill, bump } from './lib/store.js';
+import { init, useStore, S, setSettings, wipe, sync, afterImport, firstImport, resumeFill, bump } from './lib/store.js';
 import { dump, restore } from './lib/db.js';
 import { background, cores } from './lib/engine.js';
 import { route, nav, useSlide, Tabs, Icon, CLS, save, plural } from './ui/bits.jsx';
@@ -66,15 +66,10 @@ init().then(async () => {
   document.documentElement.dataset.theme = themeOf(S.settings);
   render(<App />, document.getElementById('app'));
   await cloud.start(); // la progression des autres appareils d'abord
-  // Toute première ouverture : le pseudo est connu, on importe sans attendre de clic.
-  if (!S.games.length && !S.settings.lastSync && !S.settings.asked && S.settings.chesscom) {
-    setSettings({ asked: true });
-    if (await sync()) afterImport();
-    return;
-  }
+  if (await firstImport()) return;
   // Au lancement : récupère les nouvelles parties si la dernière visite date de plus de 10 minutes.
   if (!S.games.length) return;
-  if (Date.now() - S.settings.lastSync > 6e5) await sync();
+  if (S.settings.chesscom?.trim() || S.settings.lichess?.trim()) { if (Date.now() - S.settings.lastSync > 6e5) await sync(); }
   resumeFill(); // « Compléter les trous » coupé en route : on reprend
   afterImport(); // reprend aussi une analyse interrompue
 });

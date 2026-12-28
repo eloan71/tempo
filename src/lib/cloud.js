@@ -2,7 +2,7 @@
 // Chaque appareil écrit seulement son propre fichier et lit celui des autres : deux appareils ne s'écrasent jamais.
 // Pour chaque élément (carte, position du répertoire, réglage), la modification la plus récente gagne.
 import * as db from './db.js';
-import { S, bump, exportState, mergeState, onTouch } from './store.js';
+import { S, bump, exportState, mergeState, onTouch, firstImport } from './store.js';
 
 export const REPO = 'tempo-donnees';
 const API = 'https://api.github.com';
@@ -56,13 +56,14 @@ let timer, again = false;
 export async function syncNow() {
   if (!cfg) return;
   if (C.busy) { again = true; return; }
-  clearTimeout(timer); C.busy = true; bump();
+  clearTimeout(timer); timer = null; C.busy = true; bump();
   try {
     for (let k = 0; ; k++) {
       // Deux appareils qui écrivent au même instant : GitHub en refuse un, qui relit puis recommence.
       try { await round(); break; } catch (x) { if (![409, 422].includes(x.code) || k >= 4) throw x; await new Promise((r) => setTimeout(r, 300 * 2 ** k * (1 + Math.random()))); }
     }
     C.error = null; C.last = Date.now();
+    firstImport(); // le pseudo vient peut-être d'arriver
   } catch (x) { C.error = x.message; if (x.code === 'net') later(6e4); else if (!x.code) console.error(x); }
   C.busy = false; bump();
   if (again) { again = false; later(2000); }
@@ -89,7 +90,8 @@ export const key = () => cfg?.token;
 
 export async function start() {
   cfg = (await db.all('kv')).find((x) => x.id === 'sync') || null;
-  onTouch(() => cfg && later(8000));
+  // Une tâche de fond qui finit (true) ne repousse pas un envoi déjà prévu : sinon une série de tâches le retarderait sans cesse.
+  onTouch((job) => cfg && !(job && timer) && later(8000));
   addEventListener('online', syncNow);
   // On lit au retour dans l'app, et on envoie dès qu'on la quitte.
   document.addEventListener('visibilitychange', () => { if (document.hidden || Date.now() - C.last > 3e4) syncNow(); });

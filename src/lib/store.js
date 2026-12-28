@@ -86,7 +86,7 @@ export async function job(key, label, fn) {
   if (S.jobs.some((j) => j.key === key)) return;
   const j = { key, label, done: 0, total: 0, stop: false, tick(d, t) { j.done = d; if (t !== undefined) j.total = t; bump(); } };
   S.jobs.push(j); bump();
-  try { return await fn(j); } catch (x) { console.error(x); S.notice = x.message; } finally { S.jobs = S.jobs.filter((x) => x !== j); bump(); }
+  try { return await fn(j); } catch (x) { console.error(x); S.notice = x.message; } finally { S.jobs = S.jobs.filter((x) => x !== j); touch(true); bump(); } // touch : les exercices trouvés partent vers tes autres appareils
 }
 export const running = (key) => S.jobs.find((j) => j.key === key);
 
@@ -98,6 +98,7 @@ export const addGames = async (list) => {
   return fresh.length;
 };
 export function sync({ full = false } = {}) {
+  if (!S.settings.chesscom?.trim() && !S.settings.lichess?.trim()) { S.notice = 'Ajoute ton pseudo chess.com dans Réglages pour recevoir tes parties.'; bump(); return 0; }
   return job('sync', 'Import des parties', async (j) => {
     let n = 0;
     const { settings: s } = S;
@@ -112,6 +113,15 @@ export function sync({ full = false } = {}) {
     if (errors.length) S.notice = errors.join(' '); else { S.notice = n ? `${n} nouvelle${n > 1 ? 's' : ''} partie${n > 1 ? 's' : ''} importée${n > 1 ? 's' : ''}.` : 'Tout est à jour.'; setSettings({ lastSync: Date.now() }); }
     return n;
   });
+}
+
+// Pseudo connu mais aucune partie chess.com ici : premier lancement, ou pseudo reçu d'un autre appareil. On importe sans attendre de clic.
+let first = null, tried = 0;
+export function firstImport() {
+  if (first) return first;
+  if (!S.settings.chesscom?.trim() || S.games.some((g) => g.src === 'chess.com') || Date.now() - tried < 3e5) return null; // après un échec : pas plus d'un essai toutes les 5 minutes
+  tried = Date.now();
+  return (first = sync().then((n) => { first = null; if (n) afterImport(); return true; }));
 }
 
 // ---------- Ouvertures ----------
@@ -248,7 +258,7 @@ export function makeOpeningCards() {
     if (old) {
       // Corrigé à l'entraînement, puis rejoué dans une vraie partie : on repart de zéro.
       if (leakState(e).k === 'again') saveCard({ ...old, n: e.move.n, box: 0, ok: 0, shown: 0, due: Date.now(), again: true, at: Date.now() });
-      else if (old.n !== e.move.n) saveCard({ ...old, n: e.move.n });
+      else if (old.n < e.move.n) saveCard({ ...old, n: e.move.n });
       continue;
     }
     saveCard(newCard({ id: e.id, kind: 'ouverture', color: c, fen: e.node.fen, path: e.node.path, played: e.move.uci, n: e.move.n, loss: e.loss }));
@@ -812,17 +822,18 @@ export async function afterImport() {
 // Date de la dernière vraie action sur une carte. Les cartes d'avant la synchro n'en ont pas : on la retrouve d'après la prochaine révision.
 const cardAt = (c) => c.at || (c.seen ? c.due - ((c.box ? STEPS[c.box] : 1) - .25) * DAY : c.off ? 1 : 0);
 const setAt = (k) => S.setT[k] || (JSON.stringify(S.settings[k]) !== DEFAULTS[k] ? 1 : 0);
-const DEFAULTS = Object.fromEntries(Object.entries(S.settings).map(([k, v]) => [k, JSON.stringify(v)]));
+const DEFAULTS = { ...Object.fromEntries(Object.entries(S.settings).map(([k, v]) => [k, JSON.stringify(v)])), chesscom: '""' }; // le pseudo préréglé de la version perso doit partir aussi
 const sorted = (o) => Object.fromEntries(Object.entries(o).sort(([a], [b]) => (a < b ? -1 : 1)));
 
-// Ce qui part en ligne : seulement ce que tu as fait. Les parties chess.com et les analyses se retrouvent sur chaque appareil.
+// Ce qui part en ligne : ce que tu as fait, et tous les exercices, même jamais ouverts : le PC relit plus de parties
+// que le téléphone, donc il en trouve plus. Les parties chess.com et les analyses se retrouvent sur chaque appareil.
 export function exportState() {
   const rep = {};
   for (const c of ['w', 'b']) rep[c] = sorted(Object.fromEntries(Object.entries(S.repT[c]).map(([k, t]) => [k, [t, S.rep[c][k] || null]])));
   return {
     settings: sorted(Object.fromEntries(Object.keys(S.settings).filter((k) => !LOCAL.includes(k) && setAt(k)).map((k) => [k, [setAt(k), S.settings[k]]]))),
     log: sorted(S.log), rep, lessons: sorted(S.lessons),
-    cards: sorted(Object.fromEntries([...S.cards.values()].filter((c) => c.seen || c.off || c.kind === 'repertoire').map(({ shown, ...c }) => [c.id, c]))),
+    cards: sorted(Object.fromEntries([...S.cards.values()].map(({ shown, ...c }) => [c.id, c]))),
     games: sorted(Object.fromEntries(S.games.filter((g) => g.src === 'tempo').map((g) => [g.id, g]))),
   };
 }
