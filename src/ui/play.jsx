@@ -7,7 +7,7 @@ import { withTurn, whyGood } from '../lib/explain.js';
 import { grade } from '../lib/score.js';
 import { sound, confetti } from '../lib/fx.js';
 import { Board } from './board.jsx';
-import { Tabs, nav, San, Verdict } from './bits.jsx';
+import { Tabs, Dock, nav, San, Verdict } from './bits.jsx';
 
 // « Solide (1400) » : le chiffre suit l'échelle des bots de chess.com, estimée.
 const lvName = (id) => { const l = LEVELS.find((x) => x.id === id) || LEVELS.find((x) => x.id === '1000'); return l.id === 'max' ? l.name : `${l.name} (${l.id})`; };
@@ -99,7 +99,7 @@ export function Play() {
           <label class="field">Partir de<select value={from} onChange={(e) => setFrom(e.target.value)}>
             {LINES.filter(([t]) => (color === 'w' ? !/^Contre/.test(t) : !/^(Ital|Syst)/.test(t))).map(([t, l]) => <option key={t} value={l}>{t}</option>)}
             {mine.length > 0 && <optgroup label="Tes positions fréquentes">{mine.map((n) => <option key={n.key} value={n.path.join(' ')}>{line(n.path)}</option>)}</optgroup>}</select></label>
-          <button class="primary" onClick={() => start()}>Commencer la partie</button></section></div></div></div>;
+          <Dock><button class="primary" onClick={() => start()}>Commencer la partie</button></Dock></section></div></div></div>;
   }
   const g = G, steps = replay(g.sans), st = steps[steps.length - 1], fen = st?.after || START, my = turnOf(fen) === g.color;
   const T = { w: 'Gagné', l: 'Perdu', d: 'Partie nulle' };

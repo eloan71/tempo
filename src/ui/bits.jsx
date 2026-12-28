@@ -1,8 +1,8 @@
 // Petits éléments réutilisés partout.
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
-import { bump, S, setSettings } from '../lib/store.js';
+import { bump, S, setSettings, evaluate } from '../lib/store.js';
 import { show, forWhite, win, GRADE_NAME, GRADE_IS } from '../lib/score.js';
-import { fmt, turnOf } from '../lib/chess.js';
+import { fmt, turnOf, Chess } from '../lib/chess.js';
 import { five } from '../lib/cinq.js';
 
 const I = {
@@ -68,20 +68,35 @@ function why5(N, me, who) {
   if (me <= 40) return !down.length || sum >= 0 ? `Les notes des ${who} semblent bonnes, mais Stockfish a vu une suite de coups forte pour l'adversaire.` : `Ce qui coûte aux ${who} : ${list5(down)}.${up.length ? ` Et ça pèse plus que ${list5(up)}.` : ''}`;
   return up.length && down.length ? `Équilibre : pour les ${who}, ${list5(up)} compense ${list5(down)}.`.replace(/( et .*) compense /, '$1 compensent ') : 'Position équilibrée.';
 }
+// L'avis de Stockfish sur la position affichée, dès ses premiers calculs, puis de plus en plus précis. `full` : l'analyse terminée.
+export function useBar(fen) {
+  const [x, set] = useState(null);
+  useEffect(() => {
+    if (!fen) return;
+    let on = true; const c = new Chess(fen);
+    if (c.isGameOver()) set({ fen, s: c.isCheckmate() ? { mate: 0 } : { cp: 0 } });
+    else evaluate(fen, { onInfo: ({ depth, lines }) => on && depth >= 6 && lines[0] && set({ fen, s: lines[0].s }) }).then((r) => on && set({ fen, s: r.lines[0]?.s, full: r }), () => {});
+    return () => { on = false; };
+  }, [fen]);
+  return x?.fen === fen ? x : null;
+}
 export function Five({ s, fen, now = fen, flip }) {
   const [tip, setTip] = useState(null);
   if (!S.settings.bar5) return null;
-  const N = s ? notes5(now, flip) : null, w = s ? win(forWhite(s, turnOf(fen))) : 50, who = flip ? 'noirs' : 'blancs';
-  return <section class="cinq" aria-label={`D'où vient l'avantage, pour les ${who}`}><div>{FIVE.map(([k, t, d], i) => <button key={k} class={'c-' + k} title={d} aria-pressed={tip === i} onClick={() => setTip(tip === i ? null : i)}><span>{t}</span><b>{N ? num5(N[i]) : '?'}</b></button>)}</div>
-    <p>{tip !== null ? <><strong>{FIVE[tip][1]}.</strong> {FIVE[tip][2]}</> : N ? why5(N, flip ? 100 - w : w, who) : 'Notes cachées tant que tu n\'as pas joué.'}</p></section>;
+  const N = notes5(now, flip), w = s ? win(forWhite(s, turnOf(fen))) : 50, who = flip ? 'noirs' : 'blancs';
+  return <section class="cinq" aria-label={`D'où vient l'avantage, pour les ${who}`}><div>{FIVE.map(([k, t, d], i) => <button key={k} class={'c-' + k} title={d} aria-pressed={tip === i} onClick={() => setTip(tip === i ? null : i)}><span>{t}</span><b>{num5(N[i])}</b></button>)}</div>
+    <p>{tip !== null ? <><strong>{FIVE[tip][1]}.</strong> {FIVE[tip][2]}</> : s ? why5(N, flip ? 100 - w : w, who) : 'Stockfish calcule…'}</p></section>;
 }
-export function EvalBar({ s, fen, now = fen, flip }) {
+export function EvalBar({ s: got, fen: at, now = at, flip }) {
+  // Pendant le calcul, la barre garde sa dernière valeur au lieu de s'éteindre.
+  const old = useRef({}); if (got) old.current = { s: got, fen: at };
+  const { s, fen } = old.current, num = !got ? '' : got.mate !== undefined && new Chess(now).isCheckmate() ? '#' : show(forWhite(s, turnOf(fen))).replace(/^[+−]/, '');
   const w = s ? win(forWhite(s, turnOf(fen))) : 50;
   if (S.settings.bar5) {
-    const me = flip ? 100 - w : w, N = s ? notes5(now, flip) : [0, 0, 0, 0, 0];
-    return <div class={'evalbar five' + (flip ? ' flip' : '') + (s ? '' : ' off')} title={s ? 'Couleurs : ce qui fait la position du joueur du bas' : 'Évaluation cachée'}><div class="mine" style={{ height: Math.max(4, Math.min(100, me)) + '%' }}>{FIVE.map(([k], i) => <u key={k} class={'c-' + k} style={{ flexGrow: Math.max(0.3, 0.6 + N[i]) }} />)}</div>{s && <b>{show(forWhite(s, turnOf(fen))).replace(/^[+−]/, '')}</b>}</div>;
+    const me = flip ? 100 - w : w, N = notes5(now, flip);
+    return <div class={'evalbar five' + (flip ? ' flip' : '') + (s ? '' : ' off')} title="Couleurs : ce qui fait la position du joueur du bas"><div class="mine" style={{ height: Math.max(4, Math.min(100, me)) + '%' }}>{FIVE.map(([k], i) => <u key={k} class={'c-' + k} style={{ flexGrow: Math.max(0.3, 0.6 + N[i]) }} />)}</div><b>{num}</b></div>;
   }
-  return <div class={'evalbar' + (flip ? ' flip' : '') + (s ? '' : ' off')} title={s ? 'Avantage selon Stockfish (positif : les blancs sont mieux)' : 'Évaluation cachée'}><i style={{ transform: `scaleY(${w / 100})` }} />{s && <b class={w >= 50 ? 'lo' : 'hi'}>{show(forWhite(s, turnOf(fen))).replace(/^[+−]/, '')}</b>}</div>;
+  return <div class={'evalbar' + (flip ? ' flip' : '') + (s ? '' : ' off')} title="Avantage selon Stockfish (positif : les blancs sont mieux)"><i style={{ transform: `scaleY(${w / 100})` }} /><b class={w >= 50 ? 'lo' : 'hi'}>{num}</b></div>;
 }
 
 export function useKeys(map) {
@@ -91,6 +106,8 @@ export function useKeys(map) {
   });
 }
 export const BarSwitch = () => <button class="icon" aria-pressed={!!S.settings.bar5} aria-label={S.settings.bar5 ? 'Revenir à la barre classique' : 'Passer à la barre 5 couleurs'} title={S.settings.bar5 ? 'Barre classique' : 'Barre 5 couleurs'} onClick={() => setSettings({ bar5: !S.settings.bar5 })}><span class="bar5"><u /><u /><u /><u /><u /></span></button>;
+// Le bouton pour continuer. Sur téléphone, il reste en bas de l'écran : on enchaîne sans faire défiler la page.
+export const Dock = ({ children }) => <div class="dock">{children}</div>;
 export const Steps = ({ i, max, go, flip, extra }) => <div class="steps">
   <button class="icon" aria-label="Début" disabled={!i} onClick={() => go(0)}><Icon n="first" /></button>
   <button class="icon" aria-label="Coup précédent" disabled={!i} onClick={() => go(i - 1)}><Icon n="prev" /></button>

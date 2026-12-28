@@ -9,7 +9,7 @@ import { whyGood, whyBad } from '../lib/explain.js';
 import { botPlay } from '../lib/bot.js';
 import { VsBot, LevelPick, levelOf } from './play.jsx';
 import { Board } from './board.jsx';
-import { Tabs, Legend, Steps, EvalBar, Five, BarSwitch, Verdict, MoveRow, Score, San, Icon, useKeys, useAsync, nav } from './bits.jsx';
+import { Tabs, Legend, Steps, EvalBar, useBar, Five, BarSwitch, Verdict, MoveRow, Score, San, Icon, Dock, useKeys, useAsync, nav } from './bits.jsx';
 
 const LINES = {
   w: [['Italienne', 'e4 e5 Nf3 Nc6 Bc4'], ['Italienne, 3...Cf6', 'e4 e5 Nf3 Nc6 Bc4 Nf6'], ['Italienne, 3...Fc5', 'e4 e5 Nf3 Nc6 Bc4 Bc5'], ['Après 1.e4 e5 2.Cf3', 'e4 e5 Nf3'], ['Après 1.e4', 'e4'], ['Système de Londres', 'd4 d5 Bf4']],
@@ -42,7 +42,7 @@ export function Lab({ p }) {
   const fen = st?.after.fen || START, key = keyOf(fen);
   const mine = turnOf(fen) === color;
   const over = new Chess(fen).isGameOver();
-  const ev = useAsync(() => (over ? null : evaluate(fen)), [fen]);
+  const bar = useBar(fen), ev = over ? null : bar?.full; // la barre reste allumée partout, même en revenant en arrière
   const best = ev?.lines?.[0];
   const node = tree(color).get(key);
   const seen = node ? [...node.moves.values()].sort((a, b) => b.n - a.n) : [];
@@ -103,7 +103,7 @@ export function Lab({ p }) {
   if (open && best) arrows.push({ uci: best.uci, kind: 'good' });
   if (said?.byMe && ['erreur', 'gaffe'].includes(said.g) && said.reply?.pv[0]) arrows.push({ uci: said.reply.pv[0], kind: 'bad' });
 
-  return <div class="page">
+  return <div class="page lab">
     <header><h1>Labo</h1><p>Joue pour les deux camps, même n'importe quoi en face. Stockfish vérifie ta réponse.</p></header>
     <div class="bar">
       <Tabs label="Ton camp" value={color} onChange={(c) => load(LINES[c][0][1].split(' '), c)} items={[['w', 'Je joue les blancs'], ['b', 'Je joue les noirs']]} />
@@ -119,9 +119,9 @@ export function Lab({ p }) {
     </div>
     <div class="split">
       <div class="left">
-        <div class="bw"><EvalBar s={open || said?.g ? best?.s : null} fen={fen} flip={flip} /><Board fen={fen} flip={flip} onMove={(u) => !busy && push(cur, u, mine)} arrows={arrows} mark={said?.g && said.after === fen ? { sq: said.uci.slice(2, 4), g: said.g } : null} last={st && [st.uci.slice(0, 2), st.uci.slice(2, 4)]} /></div>
+        <div class="bw"><EvalBar s={bar?.s} fen={fen} flip={flip} /><Board fen={fen} flip={flip} onMove={(u) => !busy && push(cur, u, mine)} arrows={arrows} mark={said?.g && said.after === fen ? { sq: said.uci.slice(2, 4), g: said.g } : null} last={st && [st.uci.slice(0, 2), st.uci.slice(2, 4)]} /></div>
         <Steps i={i} max={sans.length} go={go} flip={() => setFlip(!flip)} extra={<><BarSwitch /><button class="ghost" onClick={() => nav('ouvertures', { color, path: cur })}>Voir dans mes parties</button></>} />
-        <Five s={open || said?.g ? best?.s : null} fen={fen} flip={flip} />
+        <Five s={bar?.s} fen={fen} flip={flip} />
         <p class="moves">{opening && <strong>{opening.name}. </strong>}{line(cur) || 'Position de départ'}</p>
       </div>
       <div class="right" aria-live="polite">
@@ -130,8 +130,7 @@ export function Lab({ p }) {
           {said.text && <p>{said.text}</p>}
           {said.byMe && said.best && !['bon', 'livre', 'meilleur'].includes(said.g) && <p>Il fallait jouer <San>{pvToSan(said.fen, said.best.pv, 1)[0]}</San>. {whyGood(said.fen, said.best.uci, said.best.s, said.best.pv).text}</p>}
           {said.byMe && !said.wait && <div class="acts">
-            {!['imprecision', 'erreur', 'gaffe'].includes(said.g) && p.odd && <button class="primary" onClick={surprise}>Exercice suivant</button>}
-            {['imprecision', 'erreur', 'gaffe'].includes(said.g) && <button class="primary" onClick={() => load(said.base)}>Reprendre mon coup</button>}
+            {['imprecision', 'erreur', 'gaffe'].includes(said.g) ? <Dock><button class="primary" onClick={() => load(said.base)}>Reprendre mon coup</button></Dock> : p.odd && <Dock><button class="primary" onClick={surprise}>Exercice suivant</button></Dock>}
             {!['erreur', 'gaffe'].includes(said.g) && (S.rep[color][keyOf(said.fen)]?.moves.some((m) => m.uci === said.uci) ? <span class="ok"><Icon n="check" /> Dans ton répertoire</span> : <button onClick={() => addLine(color, [...said.base, said.san], { replaceLast: true })}>Garder cette réponse dans mon répertoire</button>)}
           </div>}
         </section>}

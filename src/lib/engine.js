@@ -61,6 +61,7 @@ class Engine {
 class Pool {
   constructor(size, latest) { this.latest = latest; this.size = size; this.free = []; this.made = 0; this.queue = []; }
   run(job) { return new Promise((ok, ko) => { this.queue.push({ job, ok, ko }); this.pump(); }); }
+  first(job) { const k = this.queue.findIndex((q) => q.job === job); if (k >= 0) this.queue.push(...this.queue.splice(k, 1)); } // redemandée : elle repasse devant
   pump() {
     while (this.queue.length && (this.free.length || this.made < this.size)) {
       const e = this.free.pop() || (this.made++, new Engine());

@@ -6,7 +6,7 @@ import { whyGood, whyBad, TAGS, withTurn } from '../lib/explain.js';
 import { grade } from '../lib/score.js';
 import { Board, Mini } from './board.jsx';
 import { sound, confetti } from '../lib/fx.js';
-import { San, Badge, Steps, useKeys, nav, plural, Icon } from './bits.jsx';
+import { San, Badge, Steps, Dock, useKeys, nav, plural, Icon } from './bits.jsx';
 
 const onlyMate = (s) => (s?.mate > 0 ? s : undefined); // vu de l'adversaire, on ne commente pas l'avantage
 const match = (f) => (c) => (!f.group || groupOf(c) === f.group) && (!f.tag || c.tag === f.tag) && (!f.color || c.color === f.color) && (!f.id || c.id === f.id);
@@ -51,6 +51,9 @@ function Session({ run, setRun, first, more }) {
   useEffect(() => { setAt(null); setFlip(false); if (card) markShown(card); }, [card?.id]);
   const list = useRef(null); // sur téléphone, la liste défile : le coup affiché reste visible
   useEffect(() => { const e = list.current, b = e?.querySelector('.on'); if (b) e.scrollLeft = b.offsetLeft - e.offsetLeft - e.clientWidth / 2; }, [card?.id, at]);
+  // « Voir la réponse » apparaît là où était « Position suivante » : un double appui ne doit pas la révéler (elle compterait comme ratée).
+  const born = useRef(0), tooFast = () => !r && Date.now() - born.current < 350;
+  useEffect(() => { born.current = Date.now(); }, [card?.id, saw]);
   useEffect(() => redraw, []); // la prochaine session commencera ailleurs
   // Coup déjà joué sur l'échiquier de l'accueil.
   useEffect(() => { if (first && card) onMove(first); }, []);
@@ -74,6 +77,7 @@ function Session({ run, setRun, first, more }) {
     setR({ san: t.san, uci, after: t.fen, hunt: true, st: ok ? 'ok' : 'non', text: ok ? whyGood(turned, uci, onlyMate(l?.s), l?.pv).text : 'Ce coup ne te ferait pas grand mal. Regarde ses échecs, puis ses prises, puis ce qui vise ton roi.' });
   }
   async function revealThreat() {
+    if (tooFast()) return;
     setAt(null);
     if (!missed) { answer(card, false); setMissed(true); }
     const { l } = await isThreat(card, card.threat), t = play(turned, card.threat);
@@ -106,6 +110,7 @@ function Session({ run, setRun, first, more }) {
     setR({ ...base, st: 'non', g: grade(loss), reply, text: whyBad(card.fen, uci, reply).text });
   }
   async function reveal() {
+    if (tooFast()) return;
     setAt(null);
     if (!missed) { answer(card, false); setMissed(true); }
     const e = await evaluate(card.fen);
@@ -115,7 +120,7 @@ function Session({ run, setRun, first, more }) {
     setR({ san: t.san, uci: u, after: t.fen, st: 'vu', text: card.kind === 'mat' ? mateText(u, l) : parried(whyGood(card.fen, u, l?.s, l?.pv).text, l?.s), pv: l?.pv });
   }
   const played = card.played && play(card.fen, card.played)?.san;
-  return <div class="page">
+  return <div class="page solo">
     <div class="row"><h1>{card.kind === 'repertoire' ? 'Quel est ton coup ici ?' : hunt ? "Si c'était à l'adversaire de jouer, que ferait-il ?" : card.kind === 'menace' ? 'Empêche-le' : card.kind === 'mat' ? `Trouve le mat en ${card.mate}` : 'Trouve mieux que dans ta partie'}</h1>{run.row > 1 && <span class="combo" key={run.row}>{run.row} d'affilée</span>}<button class="ghost" onClick={() => setRun(null)}>Arrêter</button></div>
     <Bar run={run} />
     <div class="split">
@@ -125,7 +130,7 @@ function Session({ run, setRun, first, more }) {
       <div class="right" aria-live="polite"><section class="panel">
         {!r && hunt && <><h2>Joue le coup que tu redoutes</h2><p>Déplace une pièce {card.color === 'w' ? 'noire' : 'blanche'} : quelle est la menace ?{card.mate ? ' Ton roi est concerné.' : ''}</p><button onClick={revealThreat}>Voir la menace</button></>}
         {r?.hunt && <><h2><San>{r.san}</San> {r.st === 'ok' && <span class="ok">Bien vu</span>}{r.st === 'vu' && <span class="mut">sa menace</span>}</h2><p>{r.text}{r.uci === card.threat && card.real ? " Dans ta partie, c'est ce qu'il a joué." : ''}</p>
-          <div class="acts">{r.st === 'non' ? <><button class="primary" onClick={retry}>Réessayer</button><button onClick={revealThreat}>Voir la menace</button></> : <button class="primary" onClick={() => { setSaw(true); retry(); }}>Trouver la parade</button>}</div></>}
+          <div class="acts"><Dock>{r.st === 'non' ? <><button class="primary" onClick={retry}>Réessayer</button><button onClick={revealThreat}>Voir la menace</button></> : <button class="primary" onClick={() => { setSaw(true); retry(); }}>Trouver la parade</button>}</Dock></div></>}
         {!r && !hunt && <><h2>{card.color === 'w' ? 'Les blancs jouent' : 'Les noirs jouent'}</h2>
           {card.kind === 'ouverture' && <p>Tu es arrivé ici et tu as joué <San>{played}</San> {plural(card.n, 'fois', 'fois')}. Stockfish préfère autre chose.{card.again ? ' Tu l\'avais corrigé, puis tu l\'as rejoué en partie.' : ''}</p>}
           {card.kind === 'menace' && <p>La flèche rouge montre sa menace. Dans ta partie, tu avais joué <San>{played}</San>.</p>}
@@ -134,8 +139,8 @@ function Session({ run, setRun, first, more }) {
           <button onClick={reveal}>Voir la réponse</button></>}
         {r?.wait && <><h2><San>{r.san}</San></h2><p class="mut">Stockfish vérifie…</p></>}
         {r?.st && !r.hunt && <><h2><San>{r.san}</San> {r.g && <Badge g={r.g} />}{r.st === 'vu' && <span class="mut">la réponse</span>}</h2><p>{r.text}</p>{(r.st === 'ok' || r.st === 'vu') && <Progress id={card.id} />}
-          <div class="acts">{r.st === 'ok' || r.st === 'vu' ? <button class="primary" onClick={next}>Position suivante</button> : <button class="primary" onClick={retry}>Réessayer</button>}
-            {r.st === 'non' && <button onClick={reveal}>Voir la réponse</button>}
+          <div class="acts"><Dock>{r.st === 'ok' || r.st === 'vu' ? <button class="primary" onClick={next}>Position suivante</button> : <button class="primary" onClick={retry}>Réessayer</button>}
+            {r.st === 'non' && <button onClick={reveal}>Voir la réponse</button>}</Dock>
             <button class="ghost" onClick={() => nav('labo', { color: card.color, path: card.path })}>Explorer au labo</button></div></>}
       </section><button class="ghost small" onClick={() => { dropCard(card.id); setR(null); setMissed(false); setSaw(false); setRun({ ...run, list: run.list.filter((c) => c !== card) }); }}>Ne plus me proposer cette position</button></div>
     </div>

@@ -7,7 +7,7 @@ import { explainMine, explainTheirs, replies, ledger, status, points, pieces, re
 import { sound, confetti } from '../lib/fx.js';
 import { Board } from './board.jsx';
 import { VsBot } from './play.jsx';
-import { Tabs, Steps, San, Badge, EvalBar, Five, BarSwitch, useKeys, useAsync, nav, plural } from './bits.jsx';
+import { Tabs, Steps, San, Badge, EvalBar, useBar, Dock, Five, BarSwitch, useKeys, useAsync, nav, plural } from './bits.jsx';
 
 const NOTE = { roi: 'Sécurité des rois à ton avantage', pions: 'Meilleurs pions', espace: 'Plus d\'espace', activite: 'Pièces plus actives' };
 const KIND = { prevu: 'dans ton répertoire', defense: 'sa meilleure défense', erreur: 'erreur tentante', naturel: 'coup naturel' };
@@ -32,6 +32,7 @@ export function Lesson({ p }) {
   const next = useAsync(async () => { if (!mine || !stat || stat.end) return null; const rep = repMine(color, keyOf(fen)), u = planned ? play(fen, planned).uci : rep[0]?.uci || (await evaluate(fen)).lines[0]?.uci; return u && explainMine(fen, u, st); }, [fen, planned, stat]);
   const foe = useAsync(async () => { if (mine || !stat || stat.end) return null; const r = await replies(fen, color, how), u = planned && play(fen, planned).uci; return u ? { pick: u, list: [r.list.find((x) => x.uci === u) || { uci: u, san: planned, kind: 'prevu', loss: 0 }, ...r.list.filter((x) => x.uci !== u)] } : r; }, [fen, planned, how, stat]);
   const last = useAsync(() => (!st ? null : turnOf(st.before) === color ? explainMine(st.before, st.uci, prev) : explainTheirs(st.before, st.uci, prev)), [st?.before, st?.uci]);
+  const bar = useBar(stat?.s || last?.s ? null : fen), ps = stat?.s || last?.s || bar?.s, pf = stat?.s || !last?.s ? fen : st?.before || START;
   const [sacs, setSacs] = useState({});
   useEffect(() => { let ok = true; Promise.all(steps.map((s, k) => (turnOf(s.before) === color ? explainMine(s.before, s.uci, steps[k - 1]).then((x) => [k, x.sac]) : null))).then((l) => ok && setSacs(Object.fromEntries(l.filter(Boolean)))).catch(() => {}); return () => { ok = false; }; }, [cur.join(' ')]);
   const debts = ledger(steps, color, sacs), open = debts.find((d) => !d.paid), justPaid = debts.find((d) => d.paid && (d.paid.at === steps.length - 1 || d.paid.at === steps.length - 2));
@@ -65,22 +66,22 @@ export function Lesson({ p }) {
     <div class="bar"><Tabs label="Façon d'apprendre" value={mode} onChange={(m) => { setMode(m); setShown(false); }} items={[['montre', 'Montre-moi'], ['cherche', 'Je cherche']]} />
       <label class="field in">Après le répertoire, l'adversaire <select value={how} onChange={(e) => setHow(e.target.value)}><option value="humain">se trompe parfois</option><option value="mieux">se défend au mieux</option></select></label></div>
     <div class="split">
-      <div class="left"><div class="bw"><EvalBar s={stat?.s || last?.s} fen={stat?.s ? fen : st?.before || START} now={fen} flip={flip} /><Board fen={fen} flip={flip} onMove={onMove} movable={!done && !miss?.wait} last={st && [st.uci.slice(0, 2), st.uci.slice(2, 4)]} arrows={arrows} mark={last?.g && last.fen === fen ? { sq: st.uci.slice(2, 4), g: last.g } : null} /></div>
+      <div class="left"><div class="bw"><EvalBar s={ps} fen={pf} now={fen} flip={flip} /><Board fen={fen} flip={flip} onMove={onMove} movable={!done && !miss?.wait} last={st && [st.uci.slice(0, 2), st.uci.slice(2, 4)]} arrows={arrows} mark={last?.g && last.fen === fen ? { sq: st.uci.slice(2, 4), g: last.g } : null} /></div>
         <Steps i={i} max={sans.length} go={go} flip={() => setFlip(!flip)} extra={<BarSwitch />} />
-        <Five s={stat?.s || last?.s} fen={stat?.s ? fen : st?.before || START} now={fen} flip={flip} />
+        <Five s={ps} fen={pf} now={fen} flip={flip} />
         <p class="moves path">{sans.map((s, k) => <button key={k} class={k === i - 1 ? 'on' : ''} onClick={() => go(k + 1)}>{k % 2 ? '' : `${k / 2 + 1}. `}{fmt(s)}</button>)}</p></div>
       <div class="right" aria-live="polite">
         {done && <Done {...{ end, stat, fen, color, debts, steps, more, known }} again={() => { setSans([]); go(0); setMode('cherche'); }} other={fork !== undefined && ((k = fork) => { setEnd(null); setI(k); })} />}
         {open && !done && <p class="note debt"><b>Sacrifice en cours.</b> Tu as donné {open.what} avec <San>{open.san}</San> : tu as encore {points(Math.max(1, open.base - matOf(fen, color)))} de moins qu'avant. Regarde comment ça se rembourse.</p>}
         {justPaid && <p class="note paid"><b>Voilà à quoi servait <San>{justPaid.san}</San>.</b> {justPaid.paid.mate ? 'Il menait au mat.' : <>Avec <San>{justPaid.paid.san}</San>, tu as récupéré ce que tu avais donné.</>}</p>}
-        {miss && <section class="panel"><h2><San>{miss.san}</San> {miss.g && <Badge g={miss.g} />}</h2><p>{miss.wait ? 'Stockfish vérifie…' : miss.ok ? 'Ce coup est jouable, mais ce n\'est pas celui de ton répertoire. Cherche encore.' : miss.text}</p>{!miss.wait && <div class="acts"><button class="primary" onClick={() => setMiss(null)}>Réessayer</button><button onClick={() => { setMiss(null); setShown(true); }}>Montrer le coup</button></div>}</section>}
+        {miss && <section class="panel"><h2><San>{miss.san}</San> {miss.g && <Badge g={miss.g} />}</h2><p>{miss.wait ? 'Stockfish vérifie…' : miss.ok ? 'Ce coup est jouable, mais ce n\'est pas celui de ton répertoire. Cherche encore.' : miss.text}</p>{!miss.wait && <div class="acts"><Dock><button class="primary" onClick={() => setMiss(null)}>Réessayer</button><button onClick={() => { setMiss(null); setShown(true); }}>Montrer le coup</button></Dock></div>}</section>}
         {!done && !miss && !mine && <section class="panel"><h2>{foe ? <>Il répond <San>{foe.list[0].san}</San></> : 'Que peut-il répondre ?'}</h2>
-          {foe ? <><button class="primary wide" onClick={() => push(foe.list[0].san)}>Continuer</button>
+          {foe ? <><Dock><button class="primary wide" onClick={() => push(foe.list[0].san)}>Continuer</button></Dock>
             {foe.list.length > 1 && <><h3>Et s'il joue autre chose ?</h3><div class="alts">{foe.list.slice(1, 7).map((x) => <button key={x.uci} onClick={() => push(x.san)}><San>{x.san}</San><span class={'mut k-' + x.kind}>{x.kind === 'prevu' && x.loss >= 10 ? 'erreur prévue dans ton répertoire' : KIND[x.kind]}{x.n > 0 && `, vu ${x.n} fois`}</span></button>)}</div></>}</> : <p class="mut">Stockfish cherche ses réponses…</p>}</section>}
         {!done && !miss && mine && <section class="panel">
           {st && last && <p class="his"><b>Il a joué <San>{st.san}</San>{last.g && <Badge g={last.g} />}</b> {last.loss >= 10 ? <>C'est une faute.{reveal && last.punish?.san === next?.san ? ' Ton prochain coup en profite.' : reveal && last.punish ? <> Tu peux en profiter avec <San>{last.punish.san}</San> : {last.punish.text[0]?.toLowerCase() + last.punish.text.slice(1)}</> : ' Il y a quelque chose à gagner.'}</> : last.text}</p>}
           <h2>{reveal && next ? <>Joue <San>{next.san}</San></> : 'Quel est ton coup ?'}</h2>
-          {!next ? <p class="mut">Stockfish réfléchit…</p> : reveal ? <><Mine x={next} />{next.bad && <p class="mut">C'est le coup de ton répertoire, mais Stockfish préfère autre chose ici.</p>}<button class="primary wide" onClick={step}>Jouer ce coup</button></> : <div class="acts"><button onClick={() => setShown(true)}>Montrer le coup</button></div>}</section>}
+          {!next ? <p class="mut">Stockfish réfléchit…</p> : reveal ? <><Mine x={next} />{next.bad && <p class="mut">C'est le coup de ton répertoire, mais Stockfish préfère autre chose ici.</p>}<Dock><button class="primary wide" onClick={step}>Jouer ce coup</button></Dock></> : <div class="acts"><button onClick={() => setShown(true)}>Montrer le coup</button></div>}</section>}
         {!done && st && last && !mine && <section class="panel"><h2>Ton coup : <San>{st.san}</San> {last.g && <Badge g={last.g} />}</h2><Mine x={last} /></section>}
         {done && <VsBot fen={fen} path={cur} color={color} />}
       </div></div></div>;
@@ -97,7 +98,7 @@ function Done({ end, stat, fen, color, debts, steps, more, again, other }) {
       {gifts?.map((g) => <li key={g.k}>Coup {num(g.k)} : son <San>{g.san}</San> était une faute{g.next && <>, punie par <San>{g.next}</San></>}.</li>)}
       {debts.map((d) => <li key={'d' + d.at}>Ton sacrifice <San>{d.san}</San> au coup {num(d.at)} (−{points(d.cost)}) : {d.paid ? d.paid.mate ? 'il a mené au mat.' : <>remboursé au coup {num(d.paid.at)}{d.paid.san && <> avec <San>{d.paid.san}</San></>}.</> : 'pas remboursé en matériel, ce qui compte est la position que tu as obtenue.'}</li>)}</ul></>}
     {best?.san && <><h3>Et maintenant ?</h3><p><San>{best.san}</San> : {best.text[0].toLowerCase() + best.text.slice(1)}{best.plan?.[0] && <> Puis {best.plan.map((q) => fmt(q.san)).join(', ')}.</>}</p></>}
-    <div class="acts">{more && <button class="primary" onClick={() => nav('lecon', more2(more))}>Ligne suivante</button>}{other && <button onClick={() => other(gifts?.at(-1)?.k)}>Et s'il avait joué autre chose ?</button>}<button class="ghost" onClick={again}>La refaire sans aide</button></div></section>;
+    <div class="acts">{more && <Dock><button class="primary" onClick={() => nav('lecon', more2(more))}>Ligne suivante</button></Dock>}{other && <button onClick={() => other(gifts?.at(-1)?.k)}>Et s'il avait joué autre chose ?</button>}<button class="ghost" onClick={again}>La refaire sans aide</button></div></section>;
 }
 const more2 = (l) => ({ color: l.color, id: l.id, path: l.path, name: l.name?.name });
 

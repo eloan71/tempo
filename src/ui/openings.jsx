@@ -7,7 +7,7 @@ import { VsBot } from './play.jsx';
 import { nameAt } from '../lib/book.js';
 import { whyBad } from '../lib/explain.js';
 import { Board } from './board.jsx';
-import { Tabs, Legend, Steps, EvalBar, Five, BarSwitch, Badge, Verdict, Score, San, Wdl, useKeys, useAsync, nav, plural } from './bits.jsx';
+import { Tabs, Legend, Steps, EvalBar, useBar, Five, BarSwitch, Badge, Verdict, Score, San, Wdl, useKeys, useAsync, nav, plural } from './bits.jsx';
 
 export function Openings({ p }) {
   useStore();
@@ -21,6 +21,7 @@ export function Openings({ p }) {
   const need = moves.slice(0, 12).map((m) => m.uci);
   const was = useAsync(() => (st ? evaluate(st.before.fen, { need: [st.uci] }) : null), [fen, st?.uci]), note = st && was?.lines && noteOf(st.before.fen, st.uci, was);
   const ev = useAsync(() => evaluate(fen, { need }), [fen, color, S.games.length]);
+  const bar = useBar(fen);
   const L = leaks(color), here = L.filter((l) => l.node.key === key);
   const go = (n) => setI(Math.max(0, Math.min(sans.length, n)));
   const push = (san) => { setSans([...cur, san]); setI(i + 1); };
@@ -36,9 +37,9 @@ export function Openings({ p }) {
     <div class="bar"><Tabs label="Couleur" value={color} onChange={setC} items={[['w', 'Avec les blancs'], ['b', 'Avec les noirs']]} />
       {!scanning && <button onClick={scanOpenings}>Relancer l'analyse</button>}{scanning && <span class="mut">Stockfish : {scanning.done} positions sur {scanning.total}</span>}</div>
     <div class="split">
-      <div class="left"><div class="bw"><EvalBar s={best?.s} fen={fen} flip={flip} /><Board fen={fen} flip={flip} onMove={(u) => push(play(fen, u).san)} arrows={arrows} last={st && [st.uci.slice(0, 2), st.uci.slice(2, 4)]} mark={note ? { sq: st.uci.slice(2, 4), g: note } : null} /></div>
+      <div class="left"><div class="bw"><EvalBar s={bar?.s} fen={fen} flip={flip} /><Board fen={fen} flip={flip} onMove={(u) => push(play(fen, u).san)} arrows={arrows} last={st && [st.uci.slice(0, 2), st.uci.slice(2, 4)]} mark={note ? { sq: st.uci.slice(2, 4), g: note } : null} /></div>
         <Steps i={i} max={sans.length} go={go} flip={() => setFlip(!flip)} extra={<><BarSwitch /><button class="ghost" onClick={() => nav('labo', { color, path: cur })}>Jouer d'ici au labo</button></>} />
-        <Five s={best?.s} fen={fen} flip={flip} />
+        <Five s={bar?.s} fen={fen} flip={flip} />
         <p class="moves">{name && <strong>{name.name}. </strong>}{line(cur) || 'Position de départ'}</p></div>
       <div class="right">
         {bad && <section class="panel verdict"><Verdict g={grade(bad.loss)} san={bad.move.san} />

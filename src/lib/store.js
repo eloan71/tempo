@@ -169,14 +169,25 @@ export const openingsOf = (color) => once('ops' + color, gdep(), () => {
 // ---------- Évaluations ----------
 let evalV = 0;
 // Renvoie { d, lines:[{uci,s,pv}], extra:{uci:{uci,s,pv}} } ; s est vu du joueur au trait.
-export async function evaluate(fen, { need = [], depth = S.settings.depth, pool = instant } = {}) {
+const going = new Map(); // calculs en cours : deux écrans qui veulent la même position partagent le même calcul
+export async function evaluate(fen, { need = [], depth = S.settings.depth, pool = instant, onInfo } = {}) {
   const id = keyOf(fen);
   let r = S.evals.get(id);
   let dirty = false;
   if (!r || r.d < depth) {
-    const x = await pool.run({ fen, depth, multipv: 3 });
+    const k = `${id} ${depth}`;
+    let g = pool === instant && going.get(k);
+    if (g) pool.first(g.job);
+    else {
+      g = { hear: new Set() }; g.job = { fen, depth, multipv: 3, onInfo: (i) => g.hear.forEach((f) => f(i)) };
+      g.run = pool.run(g.job).finally(() => going.delete(k));
+      if (pool === instant) going.set(k, g);
+    }
+    if (onInfo) g.hear.add(onInfo);
+    const x = await g.run;
     if (!x.lines.length || x.best === '(none)') return { id, d: 99, lines: [], extra: {} };
-    r = { id, d: x.depth, lines: x.lines, extra: {} }; dirty = true;
+    r = S.evals.get(id);
+    if (!r || r.d < x.depth) { r = { id, d: x.depth, lines: x.lines, extra: {} }; dirty = true; }
   }
   const miss = need.filter((u) => !lineOf(r, u));
   for (const u of miss) {

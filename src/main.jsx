@@ -62,6 +62,11 @@ function App() {
     {S.notice && <div class="toast" role="status">{S.notice}</div>}</>;
 }
 
+// Sur téléphone, Tempo se comporte comme une app : pas de zoom à deux doigts, ni au double-clic à côté d'un bouton.
+addEventListener('gesturestart', (e) => e.preventDefault());
+let tap = 0;
+document.addEventListener('touchend', (e) => { const fast = e.timeStamp - tap < 350; tap = e.timeStamp; if (fast && e.cancelable && !e.target.closest('button,a,input,select,textarea,label,summary')) e.preventDefault(); }, { passive: false });
+
 init().then(async () => {
   document.documentElement.dataset.theme = themeOf(S.settings);
   render(<App />, document.getElementById('app'));
