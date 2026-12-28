@@ -101,6 +101,7 @@ export function Lab({ p }) {
   useEffect(() => { if (p.odd && !asked.current) { asked.current = true; surprise(); } }, []);
   const arrows = [];
   if (open && best) arrows.push({ uci: best.uci, kind: 'good' });
+  if (said?.byMe && said.best && said.after === fen) arrows.push({ uci: said.best.uci, kind: 'good' }); // le coup qu'il fallait jouer
   if (said?.byMe && ['erreur', 'gaffe'].includes(said.g) && said.reply?.pv[0]) arrows.push({ uci: said.reply.pv[0], kind: 'bad' });
 
   return <div class="page lab">

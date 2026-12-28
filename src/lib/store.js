@@ -278,11 +278,11 @@ export function makeOpeningCards() {
 }
 // Les familles d'exercices, avec les mêmes mots à l'accueil et dans Entraînement.
 export const GROUPS = {
-  partie: { t: 'Corrige tes fautes en partie', s: 'Milieu et fin de partie : tu retrouves la position où tu t\'es trompé, et tu cherches le bon coup.' },
-  ouverture: { t: 'Corrige tes erreurs d\'ouverture', s: 'Tes 10 premiers coups : ceux qui te mettent en difficulté, et quoi jouer à la place.' },
-  mat: { t: 'Trouve les mats que tu as ratés', s: 'Tu pouvais mater et tu as joué autre chose. Cette fois, trouve le mat.' },
-  menace: { t: 'Vois venir ses menaces', s: 'Trouve ce que l\'adversaire prépare, puis empêche-le.' },
-  repertoire: { t: 'Révise ton répertoire', s: 'Rejoue de mémoire les coups d\'ouverture que tu as choisis.' },
+  partie: { n: 'Fautes en partie', t: 'Corrige tes fautes en partie', s: 'Milieu et fin de partie : tu retrouves la position où tu t\'es trompé, et tu cherches le bon coup.' },
+  ouverture: { n: 'Erreurs d\'ouverture', t: 'Corrige tes erreurs d\'ouverture', s: 'Tes 10 premiers coups : ceux qui te mettent en difficulté, et quoi jouer à la place.' },
+  mat: { n: 'Mats ratés', t: 'Trouve les mats que tu as ratés', s: 'Tu pouvais mater et tu as joué autre chose. Cette fois, trouve le mat.' },
+  menace: { n: 'Menaces adverses', t: 'Vois venir ses menaces', s: 'Trouve ce que l\'adversaire prépare, puis empêche-le.' },
+  repertoire: { n: 'Ton répertoire', t: 'Révise ton répertoire', s: 'Rejoue de mémoire les coups d\'ouverture que tu as choisis.' },
 };
 export const groupOf = (c) => (c.kind === 'partie' && c.path.length < 20 ? 'ouverture' : c.kind);
 // Ordre de passage : tirage au sort qui favorise les fautes graves ou répétées. Une position vue dans les

@@ -4,6 +4,7 @@ import { bump, S, setSettings, evaluate } from '../lib/store.js';
 import { show, forWhite, win, GRADE_NAME, GRADE_IS } from '../lib/score.js';
 import { fmt, turnOf, Chess } from '../lib/chess.js';
 import { five } from '../lib/cinq.js';
+import MENU from '../icones.js';
 
 const I = {
   play: 'M9 21h8M8 18h10l-1-4a5 5 0 0 0 1-4c-.500-3-3-5-6-5l-1-2-1 3c-2 1-3 3-4 5l1 2 3-1c1 2-2 3-2 6z',
@@ -12,6 +13,7 @@ const I = {
   tree: 'M6 4v6a4 4 0 0 0 4 4h8M6 10v6a4 4 0 0 0 4 4h8M15 11l3 3-3 3', train: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8z', games: 'M4 6h16M4 12h16M4 18h10', gear: 'M4 7h10m4 0h2M4 17h2m4 0h10M16 9.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM8 19.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z',
   prev: 'M15 5l-7 7 7 7', next: 'M9 5l7 7-7 7', first: 'M18 5l-7 7 7 7M6 5v14', last: 'M6 5l7 7-7 7M18 5v14', flip: 'M7 4v14m0 0l-3-3m3 3l3-3M17 20V6m0 0l-3 3m3-3l3 3', check: 'M5 12.5l4.5 4.5L19 7.5', x: 'M6 6l12 12M18 6L6 18', out: 'M14 4h6v6M20 4l-9 9M18 14v6H4V6h6',
 };
+export const MenuIcon = ({ n }) => <svg class="ic mi" viewBox="0 0 256 256" aria-hidden="true"><path d={MENU[n]} /></svg>;
 export const Icon = ({ n }) => <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d={I[n]} /></svg>;
 
 // Navigation : l'historique du navigateur (bouton retour) fonctionne.
@@ -94,7 +96,7 @@ export function EvalBar({ s: got, fen: at, now = at, flip }) {
   const w = s ? win(forWhite(s, turnOf(fen))) : 50;
   if (S.settings.bar5) {
     const me = flip ? 100 - w : w, N = notes5(now, flip);
-    return <div class={'evalbar five' + (flip ? ' flip' : '') + (s ? '' : ' off')} title="Couleurs : ce qui fait la position du joueur du bas"><div class="mine" style={{ height: Math.max(4, Math.min(100, me)) + '%' }}>{FIVE.map(([k], i) => <u key={k} class={'c-' + k} style={{ flexGrow: Math.max(0.3, 0.6 + N[i]) }} />)}</div><b>{num}</b></div>;
+    return <div class={'evalbar five' + (flip ? ' flip' : '') + (s ? '' : ' off')} title="Couleurs : ce qui fait la position du joueur du bas"><div class="mine" style={{ height: Math.max(4, Math.min(100, me)) + '%' }}>{FIVE.map(([k], i) => <u key={k} class={'c-' + k} style={{ flexGrow: Math.max(0.3, 0.6 + N[i]) }} />)}</div><b class={(w >= 50 ? 'lo' : 'hi') + (num ? '' : ' none')}>{num}</b></div>;
   }
   return <div class={'evalbar' + (flip ? ' flip' : '') + (s ? '' : ' off')} title="Avantage selon Stockfish (positif : les blancs sont mieux)"><i style={{ transform: `scaleY(${w / 100})` }} /><b class={w >= 50 ? 'lo' : 'hi'}>{num}</b></div>;
 }

@@ -18,9 +18,14 @@ export function Train({ p }) {
   if (run) return <Session run={run} setRun={setRun} first={p.first} more={() => pick({ group: p.id ? 'partie' : p.group, color: p.color }) || pick({})} />;
   const due = shuffle(dueCards());
   const next = cardsOf((c) => c.due > Date.now()).sort((a, b) => a.due - b.due)[0];
-  return <div class="page">
+  const lead = due[0] || next;
+  return <div class="page train">
     <header><h1>Entraînement</h1><p>Que des positions à toi. Réussie du premier coup, elle est corrigée et revient de plus en plus tard. Après 4 réussites, elle est bien ancrée. Ratée, elle revient le lendemain.</p></header>
     {cardsOf().length === 0 ? <section class="panel"><h2>Pas encore d'exercices</h2><p>Importe tes parties : Stockfish repère tes erreurs et les transforme en exercices ici.</p><button class="primary" onClick={() => nav('coach')}>Importer mes parties</button></section> : <>
+      {/* Téléphone : tout tient sur un écran, une ligne à toucher par type d'exercice */}
+      <div class="tr-m"><section class="panel go">{lead && <Mini fen={lead.fen} flip={lead.color === 'b'} />}<div><h2>{due.length ? <><b>{due.length}</b> à travailler</> : 'Tout est à jour'}</h2><p class="mut">{due.length ? `Par séries de ${Math.min(12, due.length)}` : next && `Prochaine le ${new Date(next.due).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })}`}</p></div>{due.length > 0 && <button class="primary" onClick={() => setRun(pick({}))}>Commencer</button>}</section>
+        <ul class="kinds">{Object.entries(GROUPS).map(([k, g]) => { const a = cardsOf((c) => groupOf(c) === k), d = dueIn(k).length, ok = a.filter((c) => c.box > 0).length, top = a.filter((c) => c.box >= 4).length, pc = (x) => (a.length ? (x / a.length) * 100 : 0) + '%'; return <li key={k}><button disabled={!d} onClick={() => setRun(pick({ group: k }))}><span><strong>{g.n}</strong>{a.length > 0 && <span class="duo"><i style={{ width: pc(ok) }} /><i class="top" style={{ width: pc(top) }} /></span>}<span class="mut">{a.length ? `${ok} corrigée${ok > 1 ? 's' : ''} sur ${a.length}${top ? `, ${top} ancrée${top > 1 ? 's' : ''}` : ''}` : 'Rien pour l\'instant'}</span></span>{d ? <span class="todo"><b>{d}</b> à faire</span> : <span class="ok">{a.length ? <Icon n="check" /> : ''}</span>}{d > 0 && <Icon n="next" />}</button></li>; })}</ul>
+        <details class="leg"><summary>Comment ça marche ?</summary><p>Que des positions à toi. Réussie du premier coup, elle est corrigée et revient de plus en plus tard. Après 4 réussites, elle est ancrée. Ratée, elle revient le lendemain.</p></details></div>
       <div class="row big"><div><h2>{due.length ? plural(due.length, 'position') + ' à travailler' : 'Tout est à jour'}</h2><p class="mut">{due.length ? 'Une session dure 12 positions au maximum.' : next && `Prochaine révision : ${new Date(next.due).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })}.`}</p></div>{due.length > 0 && <button class="primary" onClick={() => setRun(pick({}))}>Commencer</button>}</div>
       {due.length > 0 && <div class="strip">{due.slice(0, 5).map((c) => <button key={c.id} class="tile" onClick={() => setRun(pick({ id: c.id }))}><Mini fen={c.fen} flip={c.color === 'b'} uci={c.played} /><span>{c.kind === 'menace' ? 'Que veut faire l\'adversaire ?' : c.kind === 'mat' ? <>Mat en {c.mate} raté</> : c.played ? <>Tu as joué <San>{play(c.fen, c.played)?.san}</San></> : 'Ton répertoire'}</span></button>)}</div>}
       <table class="tb groups"><thead><tr><th>Exercice</th><th class="n">À faire</th><th class="n">Corrigées</th><th class="n">Bien ancrées</th><th /></tr></thead><tbody>
@@ -52,6 +57,7 @@ function Session({ run, setRun, first, more }) {
   const list = useRef(null); // sur téléphone, la liste défile : le coup affiché reste visible
   useEffect(() => { const e = list.current, b = e?.querySelector('.on'); if (b) e.scrollLeft = b.offsetLeft - e.offsetLeft - e.clientWidth / 2; }, [card?.id, at]);
   // « Voir la réponse » apparaît là où était « Position suivante » : un double appui ne doit pas la révéler (elle compterait comme ratée).
+  const [ask, setAsk] = useState(false); // la réponse demandée est en calcul
   const born = useRef(0), tooFast = () => !r && Date.now() - born.current < 350;
   useEffect(() => { born.current = Date.now(); }, [card?.id, saw]);
   useEffect(() => redraw, []); // la prochaine session commencera ailleurs
@@ -80,7 +86,7 @@ function Session({ run, setRun, first, more }) {
     if (tooFast()) return;
     setAt(null);
     if (!missed) { answer(card, false); setMissed(true); }
-    const { l } = await isThreat(card, card.threat), t = play(turned, card.threat);
+    setAsk(true); const { l } = await isThreat(card, card.threat).finally(() => setAsk(false)), t = play(turned, card.threat);
     setR({ san: t.san, uci: card.threat, after: t.fen, hunt: true, st: 'vu', text: whyGood(turned, card.threat, onlyMate(l?.s), l?.pv).text });
   }
   async function onMove(uci) {
@@ -113,7 +119,7 @@ function Session({ run, setRun, first, more }) {
     if (tooFast()) return;
     setAt(null);
     if (!missed) { answer(card, false); setMissed(true); }
-    const e = await evaluate(card.fen);
+    setAsk(true); const e = await evaluate(card.fen).finally(() => setAsk(false));
     const u = card.kind === 'repertoire' && rep[0] ? rep[0].uci : e.lines[0].uci;
     const l = lineOf(e, u) || (await evaluate(card.fen, { need: [u] }), lineOf(S.evals.get(key), u));
     const t = play(card.fen, u);
@@ -128,19 +134,19 @@ function Session({ run, setRun, first, more }) {
         <Steps i={i} max={end} go={look} flip={() => setFlip(!flip)} extra={past && <button class="primary" onClick={() => setAt(null)}>Revenir à l'exercice</button>} />
         <p class="moves path" ref={list}>{card.path.map((s, k) => <button key={k} class={k === i - 1 ? 'on' : ''} onClick={() => look(k + 1)}>{k % 2 ? '' : `${k / 2 + 1}. `}{fmt(s)}</button>)}{r?.after && <button class={i === end ? 'on' : ''} onClick={() => look(end)}>{r.hunt || max % 2 ? '' : `${max / 2 + 1}. `}{fmt(r.san)}</button>}</p></div>
       <div class="right" aria-live="polite"><section class="panel">
-        {!r && hunt && <><h2>Joue le coup que tu redoutes</h2><p>Déplace une pièce {card.color === 'w' ? 'noire' : 'blanche'} : quelle est la menace ?{card.mate ? ' Ton roi est concerné.' : ''}</p><button onClick={revealThreat}>Voir la menace</button></>}
+        {!r && hunt && <><h2>Joue le coup que tu redoutes</h2><p>Déplace une pièce {card.color === 'w' ? 'noire' : 'blanche'} : quelle est la menace ?{card.mate ? ' Ton roi est concerné.' : ''}</p><button disabled={ask} onClick={revealThreat}>{ask ? 'Stockfish vérifie…' : 'Voir la menace'}</button></>}
         {r?.hunt && <><h2><San>{r.san}</San> {r.st === 'ok' && <span class="ok">Bien vu</span>}{r.st === 'vu' && <span class="mut">sa menace</span>}</h2><p>{r.text}{r.uci === card.threat && card.real ? " Dans ta partie, c'est ce qu'il a joué." : ''}</p>
-          <div class="acts"><Dock>{r.st === 'non' ? <><button class="primary" onClick={retry}>Réessayer</button><button onClick={revealThreat}>Voir la menace</button></> : <button class="primary" onClick={() => { setSaw(true); retry(); }}>Trouver la parade</button>}</Dock></div></>}
+          <div class="acts"><Dock>{r.st === 'non' ? <><button class="primary" onClick={retry}>Réessayer</button><button disabled={ask} onClick={revealThreat}>{ask ? 'Stockfish vérifie…' : 'Voir la menace'}</button></> : <button class="primary" onClick={() => { setSaw(true); retry(); }}>Trouver la parade</button>}</Dock></div></>}
         {!r && !hunt && <><h2>{card.color === 'w' ? 'Les blancs jouent' : 'Les noirs jouent'}</h2>
           {card.kind === 'ouverture' && <p>Tu es arrivé ici et tu as joué <San>{played}</San> {plural(card.n, 'fois', 'fois')}. Stockfish préfère autre chose.{card.again ? ' Tu l\'avais corrigé, puis tu l\'as rejoué en partie.' : ''}</p>}
           {card.kind === 'menace' && <p>La flèche rouge montre sa menace. Dans ta partie, tu avais joué <San>{played}</San>.</p>}
           {card.kind === 'mat' && <p>Tu as un mat en {card.mate}{card.mate > 1 ? ' coups. Joue le premier coup' : ''}. Dans ta partie, tu avais joué <San>{played}</San>.</p>}
           {card.kind === 'partie' && <p>Dans ta partie, tu avais joué <San>{played}</San>.{card.tag && TAGS[card.tag] ? ` Thème : ${TAGS[card.tag].name.toLowerCase()}.` : ''}</p>}
-          <button onClick={reveal}>Voir la réponse</button></>}
+          <button disabled={ask} onClick={reveal}>{ask ? 'Stockfish vérifie…' : 'Voir la réponse'}</button></>}
         {r?.wait && <><h2><San>{r.san}</San></h2><p class="mut">Stockfish vérifie…</p></>}
         {r?.st && !r.hunt && <><h2><San>{r.san}</San> {r.g && <Badge g={r.g} />}{r.st === 'vu' && <span class="mut">la réponse</span>}</h2><p>{r.text}</p>{(r.st === 'ok' || r.st === 'vu') && <Progress id={card.id} />}
           <div class="acts"><Dock>{r.st === 'ok' || r.st === 'vu' ? <button class="primary" onClick={next}>Position suivante</button> : <button class="primary" onClick={retry}>Réessayer</button>}
-            {r.st === 'non' && <button onClick={reveal}>Voir la réponse</button>}</Dock>
+            {r.st === 'non' && <button disabled={ask} onClick={reveal}>{ask ? 'Stockfish vérifie…' : 'Voir la réponse'}</button>}</Dock>
             <button class="ghost" onClick={() => nav('labo', { color: card.color, path: card.path })}>Explorer au labo</button></div></>}
       </section><button class="ghost small" onClick={() => { dropCard(card.id); setR(null); setMissed(false); setSaw(false); setRun({ ...run, list: run.list.filter((c) => c !== card) }); }}>Ne plus me proposer cette position</button></div>
     </div>

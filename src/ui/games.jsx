@@ -48,7 +48,7 @@ export function Game({ p }) {
     const e = await evaluate(from, { need: [uci] }), l = lineOf(e, uci), top = e.lines[0], loss = lossOf(e, uci) ?? 0;
     if (t !== live.current) return;
     const reply = l?.pv.length > 1 ? { s: neg(l.s), pv: l.pv.slice(1) } : null;
-    setAlt([...alt, { ...a, s: l?.s, next: l?.pv[1], g: noteOf(from, uci, e), text: (loss >= 5 ? whyBad(from, uci, reply, top) : whyGood(from, uci, l?.s, l?.pv)).text }]);
+    setAlt([...alt, { ...a, s: l?.s, next: l?.pv[1], top: top && top.uci !== uci ? top.uci : null, g: noteOf(from, uci, e), text: (loss >= 5 ? whyBad(from, uci, reply, top) : whyGood(from, uci, l?.s, l?.pv)).text }]);
   }
   // La liste des coups suit la lecture, sans faire défiler la page.
   useEffect(() => { const c = document.querySelector('.ml .cur'), l = c?.closest('.ml'); if (l) l.scrollTo({ top: c.offsetTop - l.clientHeight / 2, behavior: 'smooth' }); }, [i]);
@@ -64,7 +64,7 @@ export function Game({ p }) {
   return <div class="page">
     <header><h1>{white} contre {black}</h1><p><span class={'rs ' + g.res}>{RES[g.res]}</span> {when(g.date)}, {CLS[g.cls]}. {nameOf(walk(g.sans, 24))?.name}{g.url && /^https:/.test(g.url) && <>. <a href={g.url} target="_blank" rel="noreferrer">Voir sur {g.src}</a></>}</p></header>
     <div class="split">
-      <div class="left"><div class="bw"><EvalBar s={s} fen={from} now={now} flip={flip} /><Board fen={now} flip={flip} onMove={attempt} last={shown && [shown.uci.slice(0, 2), shown.uci.slice(2, 4)]} arrows={!tr && bestSan && m.loss >= 5 ? [{ uci: best.pv[0], kind: 'good' }] : []} mark={tr ? tr.g && { sq: tr.uci.slice(2, 4), g: tr.g } : m ? { sq: st.uci.slice(2, 4), g: m.g } : null} /></div>
+      <div class="left"><div class="bw"><EvalBar s={s} fen={from} now={now} flip={flip} /><Board fen={now} flip={flip} onMove={attempt} last={shown && [shown.uci.slice(0, 2), shown.uci.slice(2, 4)]} arrows={tr ? (tr.top ? [{ uci: tr.top, kind: 'good' }] : []) : bestSan ? [{ uci: best.pv[0], kind: 'good' }] : []} mark={tr ? tr.g && { sq: tr.uci.slice(2, 4), g: tr.g } : m ? { sq: st.uci.slice(2, 4), g: m.g } : null} /></div>
         <Steps i={i} max={steps.length} go={(n) => (n === i - 1 ? back() : go(n))} flip={() => setFlip(!flip)} extra={<><BarSwitch /><button class="ghost" onClick={() => nav('labo', { color: g.color, path: g.sans.slice(0, m?.loss >= 5 && mineMove ? i - 1 : i) })}>Rejouer d'ici au labo</button></>} />
         <Five s={s} fen={from} now={now} flip={flip} />
         {r && <Graph r={r} i={i} go={go} />}</div>
@@ -74,7 +74,7 @@ export function Game({ p }) {
           {tr.g ? <><Verdict g={tr.g} san={tr.san} s={tr.s} fen={tr.before} /><p>{tr.text}</p></> : <h2><San>{tr.san}</San> <span class="mut">Stockfish réfléchit…</span></h2>}
           <div class="acts"><button class="primary" onClick={() => go(i)}>Revenir à la partie</button>{tr.next && <button onClick={() => attempt(tr.next)}>Faire répondre Stockfish</button>}<button class="ghost" onClick={back}>Annuler ce coup</button></div></section>}
         {r && !tr && <section class="panel"><p class="acc"><span>{white} <b>{r.acc.w} %</b></span><span>{black} <b>{r.acc.b} %</b></span></p>
-          {m && <><Verdict g={m.g} san={m.san} s={ev?.s} fen={fen} />{why && <p>{mineMove ? why : `Ses chances de gagner passent de ${Math.round(win(best.s))} % à ${Math.max(0, Math.round(win(best.s) - m.loss))} %.`}</p>}{bestSan && m.loss >= 5 && <p>Mieux : <b>{line(pvToSan(st.before, best.pv, 6), st.before)}</b></p>}</>}</section>}
+          {m && <><Verdict g={m.g} san={m.san} s={ev?.s} fen={fen} />{why && <p>{mineMove ? why : `Ses chances de gagner passent de ${Math.round(win(best.s))} % à ${Math.max(0, Math.round(win(best.s) - m.loss))} %.`}</p>}{bestSan && <p>{m.loss >= 5 ? 'Mieux' : 'Premier choix de Stockfish'} : <b>{line(pvToSan(st.before, best.pv, 6), st.before)}</b></p>}</>}</section>}
         {r && !m && !tr && <section class="panel"><p>Avance dans la partie, ou joue un autre coup sur l'échiquier pour voir ce qu'en dit Stockfish.</p><Counts r={r} /></section>}
         <ol class="ml">{steps.map((s, k) => k % 2 === 0 && <li key={k}><span class="mut n">{k / 2 + 1}</span>{[k, k + 1].map((q) => steps[q] && <button key={q} class={i === q + 1 ? 'cur' : ''} onClick={() => go(q + 1)}>{fmt(steps[q].san)}{r && <Badge g={r.moves[q].g} />}</button>)}</li>)}</ol>
         {r && m && <section class="panel"><h2>Les coups de la partie</h2><Counts r={r} /><p class="mut">La précision va de 0 à 100 % : 100 % veut dire que tu as joué comme Stockfish.</p><Legend /></section>}

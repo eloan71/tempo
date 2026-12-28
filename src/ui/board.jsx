@@ -32,6 +32,33 @@ function track(prev, fen) {
   return out;
 }
 
+// Pièces prises par un camp, et son avance en points quand il en a une (pion 1, cavalier et fou 3, tour 5, dame 9).
+const START_N = { q: 1, r: 2, b: 2, n: 2, p: 8 }, WORTH = { q: 9, r: 5, b: 3, n: 3, p: 1 };
+export function material(fen, side) {
+  const n = {}; for (const c of fen.split(' ')[0].replace(/[^a-zA-Z]/g, '')) n[c] = (n[c] || 0) + 1;
+  const has = (s, t) => n[s === 'w' ? t.toUpperCase() : t] || 0, foe = side === 'w' ? 'b' : 'w', K = Object.keys(START_N);
+  const sum = (s) => K.reduce((a, t) => a + has(s, t) * WORTH[t], 0), extra = K.reduce((a, t) => a + (t === 'p' ? 0 : Math.max(0, has(foe, t) - START_N[t])), 0); // pions devenus dames : ils n'ont pas été pris
+  const took = ['p', 'n', 'b', 'r', 'q'].map((t) => [t, Math.max(0, START_N[t] - has(foe, t) - (t === 'p' ? extra : 0))]).filter(([, k]) => k);
+  return { took, lead: sum(side) - sum(foe) };
+}
+function Material({ fen, side, top, P }) {
+  const { took, lead } = material(fen, side), foe = side === 'w' ? 'b' : 'w', who = side === 'w' ? 'Blancs' : 'Noirs';
+  return <div class={'mat ' + (top ? 'top' : 'bot')} role="img" aria-label={`${who} : ${took.length ? 'ont pris ' + took.map(([t, k]) => `${k} ${NAMES[t]}${k > 1 ? 's' : ''}`).join(', ') : 'rien pris'}${lead > 0 ? `, avance de ${lead}` : ''}`}>
+    {took.map(([t, k]) => <span key={t}>{Array.from({ length: k }, (_, i) => <img key={i} class={foe} src={P[foe + t.toUpperCase()]} alt="" />)}</span>)}{lead > 0 && <b>+{lead}</b>}</div>;
+}
+
+// Flèche : droite, ou en L pour un coup de cavalier (d'abord les deux cases, puis le côté).
+function arrowPath(x1, y1, x2, y2) {
+  const dx = x2 - x1, dy = y2 - y1, ax = Math.abs(dx), ay = Math.abs(dy), pt = (x, y) => `${x.toFixed(2)} ${y.toFixed(2)}`;
+  if (ax + ay === 30 && ax && ay) {
+    const u = ax > ay ? [Math.sign(dx), 0] : [0, Math.sign(dy)], v = ax > ay ? [0, Math.sign(dy)] : [Math.sign(dx), 0];
+    const at = (a, b) => pt(x1 + u[0] * a + v[0] * b, y1 + u[1] * a + v[1] * b);
+    return `M${[at(2.5, -.85), at(20.85, -.85), at(20.85, 6), at(22.4, 6), at(20, 10), at(17.6, 6), at(19.15, 6), at(19.15, .85), at(2.5, .85)].join('L')}Z`;
+  }
+  const L = Math.hypot(dx, dy), ux = dx / L, uy = dy / L, at = (t, o) => pt(x1 + ux * t - uy * o, y1 + uy * t + ux * o);
+  return `M${[at(2.5, .85), at(L - 4, .85), at(L - 4, 2.4), at(L, 0), at(L - 4, -2.4), at(L - 4, -.85), at(2.5, -.85)].join('L')}Z`;
+}
+
 export function Board({ fen, flip = false, onMove, arrows = [], last, mark, movable = true, quiet = false }) {
   const ref = useRef(), pieces = useRef([]), seen = useRef('');
   const [sel, setSel] = useState(null), [drag, setDrag] = useState(null), [promo, setPromo] = useState(null);
@@ -100,7 +127,8 @@ export function Board({ fen, flip = false, onMove, arrows = [], last, mark, mova
       {x === 0 && <i class="rk">{sq[1]}</i>}{y === 7 && <i class="fl">{sq[0]}</i>}
     </div>);
   }
-  return (
+  return (<>
+    {!quiet && <Material fen={fen} side={flip ? 'w' : 'b'} top P={P} />}
     <div class="board" data-board={boardOf(S.settings)} ref={ref} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={() => { release(); setDrag(null); setInk(null); }} onContextMenu={(e) => e.preventDefault()} role="img"
       aria-label={'Échiquier. ' + pieces.current.map((p) => `${NAMES[p.t[1].toLowerCase()]} ${p.t[0] === 'w' ? 'blanc' : 'noir'} ${p.sq}`).join(', ')} data-fen={fen} data-can={onMove ? '1' : '0'} data-hold={drag ? '1' : '0'}>
       {sqs}
@@ -113,15 +141,15 @@ export function Board({ fen, flip = false, onMove, arrows = [], last, mark, mova
       <svg class="arrows" viewBox="0 0 80 80" aria-hidden="true">
         {[...arrows.filter((a) => a?.uci), ...marks.filter((n) => n.from !== n.to).map((n) => ({ uci: n.from + n.to, kind: 'user' }))].map((a) => {
           const [x1, y1] = xy(a.uci.slice(0, 2)).map((v) => v * 10 + 5), [x2, y2] = xy(a.uci.slice(2, 4)).map((v) => v * 10 + 5);
-          const L = Math.hypot(x2 - x1, y2 - y1), ux = (x2 - x1) / L, uy = (y2 - y1) / L;
-          return <g key={a.uci + a.kind + fen} class={'ar ' + a.kind}><path style={{ transformOrigin: `${x1}px ${y1}px` }} d={(() => { const p = (t, o) => `${(x1 + ux * t - uy * o).toFixed(2)} ${(y1 + uy * t + ux * o).toFixed(2)}`; return `M${p(2.5, .85)}L${p(L - 4, .85)}L${p(L - 4, 2.4)}L${p(L, 0)}L${p(L - 4, -2.4)}L${p(L - 4, -.85)}L${p(2.5, -.85)}Z`; })()} /></g>;
+          return <g key={a.uci + a.kind + fen} class={'ar ' + a.kind}><path style={{ transformOrigin: `${x1}px ${y1}px` }} d={arrowPath(x1, y1, x2, y2)} /></g>;
         })}
       </svg>
       {mark?.g && (() => { const [x, y] = xy(mark.sq); return <div key={fen + mark.g} class={'gb' + (x === 7 ? ' in' : '') + (y === 0 ? ' dn' : '')} style={{ transform: `translate(${x * 100}%, ${y * 100}%)` }}><Badge g={mark.g} /></div>; })()}
       {mark?.kind && <div key={mark.sq + mark.kind} class={'mk ' + mark.kind} style={{ transform: `translate(${xy(mark.sq).map((v) => v * 100 + '%').join(',')})` }}><b /></div>}
       {promo && <div class="promo" onPointerDown={(e) => e.stopPropagation()}>{['q', 'r', 'b', 'n'].map((t) => <button key={t} aria-label={'Promouvoir en ' + NAMES[t]} onClick={() => { const m = promo.from + promo.to + t; setPromo(null); onMove(m); }}><img src={P[fen.split(' ')[1] + t.toUpperCase()]} alt="" /></button>)}</div>}
     </div>
-  );
+    {!quiet && <Material fen={fen} side={flip ? 'b' : 'w'} P={P} />}
+  </>);
 }
 
 // Petit échiquier fixe, pour les vignettes.

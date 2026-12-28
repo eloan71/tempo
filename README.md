@@ -14,6 +14,6 @@ Garde le fichier au même endroit. Tes données restent dans le navigateur, sauf
 - `src/ui/` : une page de l'app par fichier
 
 
-Licences : Stockfish.js (GPL v3, source : github.com/nmrugg/stockfish.js) et pièces de Colin M.L. Burnett (GPL v2+). Ce dépôt est donc publié sous GPL v3 (voir `assets/STOCKFISH-LICENCE.txt`).
+Licences : Stockfish.js (GPL v3, source : github.com/nmrugg/stockfish.js), pièces de Colin M.L. Burnett (GPL v2+), icônes du menu Phosphor (MIT). Ce dépôt est donc publié sous GPL v3 (voir `assets/STOCKFISH-LICENCE.txt`).
 
 Version en ligne : https://eloan71.github.io/tempo/ (branche `gh-pages`).
