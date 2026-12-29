@@ -107,10 +107,10 @@ export function useKeys(map) {
     addEventListener('keydown', f); return () => removeEventListener('keydown', f);
   });
 }
-// L'arrivée d'une position : tous les coups se rejouent très vite depuis le début, puis c'est à toi. Milieu de partie : les 12 derniers.
+// L'arrivée d'une position : tous les coups se rejouent à la suite depuis le début, puis c'est à toi. Milieu de partie : les 12 derniers.
 // `frame` : la position à montrer en attendant, null quand c'est fini. `stop` : passer tout de suite à la fin.
 export function useReplay(id, path, skip) {
-  const n = path.length, from = n > 24 ? n - 12 : 0, step = Math.round(Math.max(120, Math.min(260, 2600 / (n - from || 1))));
+  const n = path.length, from = n > 24 ? n - 12 : 0, step = Math.round(Math.max(230, Math.min(430, 4500 / (n - from || 1))));
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches, steps = useMemo(() => replay(path), [id]), timers = useRef([]);
   const [x, set] = useState({ id: skip ? id : null, k: n }), k = x.id === id ? x.k : calm ? n : from;
   const clear = () => { timers.current.forEach(clearTimeout); timers.current = []; };
