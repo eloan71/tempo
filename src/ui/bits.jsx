@@ -107,6 +107,18 @@ export function useKeys(map) {
     addEventListener('keydown', f); return () => removeEventListener('keydown', f);
   });
 }
+// L'arrivée d'une position : d'abord celle d'avant, puis le dernier coup se joue. 'avant' : on attend, 'joue' : la pièce glisse, '' : à toi.
+export function useArrival(id, on, skip) {
+  const [x, set] = useState({ id: skip ? id : null, s: '' }), s = x.id === id ? x.s : on ? 'avant' : '';
+  useEffect(() => {
+    if (s !== 'avant') return;
+    const a = setTimeout(() => set({ id, s: 'joue' }), 550), b = setTimeout(() => set((v) => (v.id === id ? { id, s: '' } : v)), 1150);
+    return () => { clearTimeout(a); clearTimeout(b); };
+  }, [id, on]);
+  return s;
+}
+// Même chose pour une page où l'on se promène dans les coups : on charge l'avant-dernière position, puis on avance.
+export const arrive = (path, setSans, setI) => { const n = path.length; setSans(path); setI(Math.max(0, n - 1)); if (n) setTimeout(() => setI((i) => (i === n - 1 ? n : i)), 550); };
 export const BarSwitch = () => <button class="icon" aria-pressed={!!S.settings.bar5} aria-label={S.settings.bar5 ? 'Revenir à la barre classique' : 'Passer à la barre 5 couleurs'} title={S.settings.bar5 ? 'Barre classique' : 'Barre 5 couleurs'} onClick={() => setSettings({ bar5: !S.settings.bar5 })}><span class="bar5"><u /><u /><u /><u /><u /></span></button>;
 // Le bouton pour continuer. Sur téléphone, il reste en bas de l'écran : on enchaîne sans faire défiler la page.
 export const Dock = ({ children }) => <div class="dock">{children}</div>;

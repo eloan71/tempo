@@ -1,19 +1,21 @@
 // Ouvertures : tes positions, tes résultats, tes erreurs selon Stockfish.
-import { useState } from 'preact/hooks';
-import { useStore, S, tree, score, leaks, openingsOf, scanOpenings, running, evaluate, noteOf, addLine, repMine, cardsOf, leakState } from '../lib/store.js';
+import { useEffect, useState } from 'preact/hooks';
+import { useStore, S, tree, score, leaks, openingsOf, scanOpenings, running, evaluate, noteOf, addLine, repMine, cardsOf, leakState, strayLeak, firstMoves } from '../lib/store.js';
 import { START, keyOf, turnOf, walk, play, line, fmt, pvToSan } from '../lib/chess.js';
 import { grade } from '../lib/score.js';
 import { VsBot } from './play.jsx';
 import { nameAt } from '../lib/book.js';
 import { whyBad } from '../lib/explain.js';
 import { Board } from './board.jsx';
-import { Tabs, Legend, Steps, EvalBar, useBar, Five, BarSwitch, Badge, Verdict, Score, San, Wdl, useKeys, useAsync, nav, plural } from './bits.jsx';
+import { Tabs, Legend, Steps, EvalBar, useBar, Five, BarSwitch, arrive, Badge, Verdict, Score, San, Wdl, useKeys, useAsync, nav, plural } from './bits.jsx';
 
 export function Openings({ p }) {
   useStore();
   const [color, setColor] = useState(p.color || 'w');
-  const [sans, setSans] = useState(p.path || []), [i, setI] = useState((p.path || []).length), [flip, setFlip] = useState(p.color === 'b');
+  const [sans, setSans] = useState(p.path || []), [i, setI] = useState(Math.max(0, (p.path || []).length - 1)), [flip, setFlip] = useState(p.color === 'b');
   const [all, setAll] = useState(false);
+  const load = (path) => arrive(path, setSans, setI);
+  useEffect(() => { if (p.path?.length) load(p.path); }, []);
   const cur = sans.slice(0, i), steps = walk(cur), st = steps[steps.length - 1];
   const fen = st?.after.fen || START, key = keyOf(fen), mine = turnOf(fen) === color;
   const T = tree(color), node = T.get(key);
@@ -28,7 +30,7 @@ export function Openings({ p }) {
   useKeys({ ArrowLeft: () => go(i - 1), ArrowRight: () => go(i + 1) });
   if (!S.games.length) return <div class="page"><header><h1>Ouvertures</h1><p>Importe tes parties pour voir ce que tu joues vraiment, et où Stockfish n'est pas d'accord.</p><div class="acts"><button class="primary" onClick={() => nav('coach')}>Importer mes parties</button></div></header></div>;
   const best = ev?.lines?.[0], bad = here[0], name = steps.reduce((n, s) => nameAt(s.after.key) || n, null);
-  const shown = L.filter((l) => l.move.n > 1).length ? L.filter((l) => all || l.move.n > 1) : L;
+  const pickL = (x) => (x.some((l) => l.move.n > 1) ? x.filter((l) => all || l.move.n > 1) : x), shown = pickL(L.filter((l) => !strayLeak(l))), apart = pickL(L.filter(strayLeak));
   const arrows = mine && best ? [{ uci: best.uci, kind: 'good' }, bad && bad.move.uci !== best.uci && { uci: bad.move.uci, kind: 'bad' }] : [];
   const setC = (c) => { setColor(c); setFlip(c === 'b'); setSans([]); setI(0); };
   const scanning = running('scan');
@@ -57,12 +59,20 @@ export function Openings({ p }) {
       </div>
     </div>
     <section><div class="row"><h2>Tes erreurs d'ouverture</h2>{L.some((l) => l.move.n === 1) && L.some((l) => l.move.n > 1) && <label class="chk"><input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} /> Inclure celles jouées une seule fois</label>}</div>
-      {shown.length ? <table class="tb hov"><thead><tr><th>Ton coup</th><th>Mieux</th><th>Position</th><th class="n">Fois</th><th>Résultats</th><th>Gravité</th><th>Progression</th></tr></thead><tbody>
-        {shown.slice(0, 40).map((l) => <tr key={l.id} class={l.node.key === key ? 'cur' : ''}><td><button class="link" onClick={() => { setSans(l.node.path); setI(l.node.path.length); scrollTo({ top: 0, behavior: 'smooth' }); }}><San>{l.move.san}</San></button></td><td><San>{pvToSan(l.node.fen, l.best.pv, 1)[0]}</San></td><td class="pos">{line(l.node.path)}</td><td class="n">{l.move.n}</td><td><Wdl x={l.move} /></td><td><Badge g={grade(l.loss)} /></td><td>{(() => { const x = leakState(l); return x.k === 'fixed' ? <span class="up">Corrigé{x.avoided ? `, évité ${plural(x.avoided, 'fois', 'fois')}` : ''}</span> : x.k === 'again' ? <span class="down">Rejoué depuis</span> : <span class="mut">À corriger</span>; })()}</td></tr>)}</tbody></table>
-        : <p class="mut">{scanning ? 'Stockfish cherche, la liste se remplit au fur et à mesure.' : 'Aucune erreur répétée trouvée dans les positions analysées.'}</p>}</section>
+      <First color={color} />
+      {shown.length ? <Errors list={shown} cur={key} load={load} /> : <p class="mut">{scanning ? 'Stockfish cherche, la liste se remplit au fur et à mesure.' : 'Aucune erreur répétée trouvée dans les positions analysées.'}</p>}
+      {apart.length > 0 && <details class="apartl"><summary><b>Hors de ton répertoire</b> <span class="mut">{plural(apart.length, 'erreur')}</span></summary><p class="mut">Là, tu étais parti dans une autre ouverture que celle de ton répertoire. Ces erreurs ne sont plus dans tes exercices du jour. Si tu changes ton répertoire, le tri se refait tout seul.</p><Errors list={apart} cur={key} load={load} /></details>}</section>
     <section><h2>Tes résultats par ouverture</h2><table class="tb"><thead><tr><th>Ouverture</th><th class="n">Parties</th><th>Résultats</th><th class="n">Ta réussite</th></tr></thead><tbody>{openingsOf(color).slice(0, 12).map((o) => <tr key={o.name}><td>{o.name}</td><td class="n">{o.n}</td><td><Wdl x={o} /></td><td class="n">{Math.round(score(o))} %</td></tr>)}</tbody></table></section>
   </div>;
 }
+// Le premier coup n'est pas dans le répertoire : on le demande, pour pouvoir trier les erreurs.
+function First({ color }) {
+  const rows = firstMoves(color); if (!rows.length) return null;
+  return <div class="panel first"><h3>Que joues-tu avec les {color === 'w' ? 'blancs' : 'noirs'} ?</h3><p>Touche ton coup : il entre dans ton répertoire, et les erreurs des autres ouvertures sont rangées à part.</p>
+    {rows.map((r) => <div key={r.path.join(' ')} class="fr"><span>{r.path.length ? <>Contre <San>{'1. ' + fmt(r.path[0])}</San></> : 'Au premier coup'}</span>{r.moves.map((m) => <button key={m.uci} onClick={() => addLine(color, [...r.path, m.san])}><San>{m.san}</San> <span class="mut">{plural(m.n, 'partie')}</span></button>)}</div>)}</div>;
+}
+const Errors = ({ list, cur, load }) => <table class="tb hov"><thead><tr><th>Ton coup</th><th>Mieux</th><th>Position</th><th class="n">Fois</th><th>Résultats</th><th>Gravité</th><th>Progression</th></tr></thead><tbody>
+  {list.slice(0, 40).map((l) => <tr key={l.id} class={l.node.key === cur ? 'cur' : ''}><td><button class="link" onClick={() => { load(l.node.path); scrollTo({ top: 0, behavior: 'smooth' }); }}><San>{l.move.san}</San></button></td><td><San>{pvToSan(l.node.fen, l.best.pv, 1)[0]}</San></td><td class="pos">{line(l.node.path)}</td><td class="n">{l.move.n}</td><td><Wdl x={l.move} /></td><td><Badge g={grade(l.loss)} /></td><td>{(() => { const x = leakState(l); return x.k === 'fixed' ? <span class="up">Corrigé{x.avoided ? `, évité ${plural(x.avoided, 'fois', 'fois')}` : ''}</span> : x.k === 'again' ? <span class="down">Rejoué depuis</span> : <span class="mut">À corriger</span>; })()}</td></tr>)}</tbody></table>;
 function explain(b) {
   const l = b.r.lines.find((x) => x.uci === b.move.uci) || b.r.extra[b.move.uci];
   const s = l.s.mate !== undefined ? { mate: -l.s.mate } : { cp: -l.s.cp };

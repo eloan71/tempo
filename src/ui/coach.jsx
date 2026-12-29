@@ -1,6 +1,6 @@
 // Page d'accueil : ce qui te coûte le plus de parties, et quoi travailler aujourd'hui.
 import { useEffect, useMemo, useState } from 'preact/hooks';
-import { useStore, S, sync, afterImport, setSettings, diagnosis, dueCards, leaks, openingsOf, activeGames, doneToday, reviewMany, pendingReviews, running, score, addGames, streak, week, GROUPS, dueIn, shuffle, groupOf, cardsOf, leakState, faultCurve, faultTrend, mainClass } from '../lib/store.js';
+import { useStore, S, sync, afterImport, setSettings, diagnosis, dueCards, leaks, openingsOf, activeGames, doneToday, reviewMany, pendingReviews, running, score, addGames, streak, week, GROUPS, dueIn, shuffle, groupOf, cardsOf, leakState, strayLeak, faultCurve, faultTrend, mainClass } from '../lib/store.js';
 import { fromPgn } from '../lib/sources.js';
 import { fmt, pvToSan, play, replay, START, walk, line } from '../lib/chess.js';
 import { Board, Mini } from './board.jsx';
@@ -52,7 +52,7 @@ export function Coach() {
   const top = d.tags[0];
   const lk = ['w', 'b'].flatMap(leaks).sort((a, b) => b.cost - a.cost);
   // Une erreur corrigée quitte la liste : la suivante prend sa place. Elle ne revient que si tu la rejoues en partie.
-  const open = lk.filter((l) => { const x = leakState(l); return x.k !== 'fixed' && !(x.card?.due > Date.now()) && !x.card?.off; });
+  const open = lk.filter((l) => { const x = leakState(l); return x.k !== 'fixed' && !(x.card?.due > Date.now()) && !x.card?.off && !strayLeak(l); });
   const leak = open.find((l) => l.move.n >= 2) || open[0], lst = leak && leakState(leak);
   const fav = openingsOf('w')[0];
   const themed = top ? dueCards((c) => c.tag === top.tag) : [];

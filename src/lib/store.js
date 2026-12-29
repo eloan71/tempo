@@ -274,6 +274,7 @@ export function makeOpeningCards() {
     }
     saveCard(newCard({ id: e.id, kind: 'ouverture', color: c, fen: e.node.fen, path: e.node.path, played: e.move.uci, n: e.move.n, loss: e.loss }));
   }
+  recallRep();
   bump();
 }
 // Les familles d'exercices, avec les mêmes mots à l'accueil et dans Entraînement.
@@ -284,7 +285,50 @@ export const GROUPS = {
   menace: { n: 'Menaces adverses', t: 'Vois venir ses menaces', s: 'Trouve ce que l\'adversaire prépare, puis empêche-le.' },
   repertoire: { n: 'Ton répertoire', t: 'Révise ton répertoire', s: 'Rejoue de mémoire les coups d\'ouverture que tu as choisis.' },
 };
-export const groupOf = (c) => (c.kind === 'partie' && c.path.length < 20 ? 'ouverture' : c.kind);
+// Erreur d'ouverture commise dans une ouverture qui n'est plus dans ton répertoire : rangée à part, dans « ailleurs ».
+export const groupOf = (c) => { const k = c.kind === 'partie' && c.path.length < 20 ? 'ouverture' : c.kind; return k === 'ouverture' && strayOf(c)?.other ? 'ailleurs' : k; };
+
+// Compare le début d'une partie à ton répertoire actuel. null : tu y étais encore. Sinon, le coup par lequel tu en es sorti, ce qui
+// était prévu, et `other` : tu es parti dans une autre ouverture. Rien n'est enregistré : si le répertoire change, le tri se refait.
+let repV = 0, strays = new Map(), fams = {};
+const newRep = () => { repV++; strays = new Map(); fams = {}; };
+const famsOf = (color) => (fams[color] ||= new Set(Object.entries(S.rep[color]).flatMap(([k, n]) => [k, ...n.moves.map((m) => m.to)]).map((k) => nameAt(k)?.family).filter(Boolean)));
+export function strayFrom(color, path, fen) {
+  const id = color + keyOf(fen) + path.length;
+  if (strays.has(id)) return strays.get(id);
+  const R = S.rep[color], steps = walk(path); let out = null;
+  steps.forEach((st, i) => {
+    const n = R[st.before.key]; if (!n) return;
+    out = null; // position prévue : même en y arrivant autrement, tu es dans ton répertoire
+    if (turnOf(st.before.fen) !== color) return;
+    const want = n.moves.filter((m) => !m.auto); // un ajout de Tempo que tu n'as pas choisi ne compte pas
+    if (want.length && !n.moves.some((m) => m.uci === st.uci)) out = { ply: i, san: st.san, want: want.map((m) => m.san) };
+  });
+  if (out && R[keyOf(fen)]) out = null;
+  if (out) out.other = out.ply < 2 || !famsOf(color).has(nameOf(steps)?.family);
+  strays.set(id, out);
+  return out;
+}
+export const strayOf = (c) => strayFrom(c.color, c.path, c.fen);
+export const strayLeak = (l) => !!strayFrom(l.color, l.node.path, l.node.fen)?.other;
+
+// Tu es sorti de ton répertoire dans une partie récente : la vraie erreur est là, alors ce coup revient en révision.
+function recallRep() {
+  for (const color of ['w', 'b']) for (const d of repGaps(color).dev) {
+    const id = `rep:${color}:${d.key}`, c = S.cards.get(id);
+    if (!c || c.off || !repMine(color, d.key).some((m) => !m.auto)) continue;
+    // Seulement les parties jouées après l'ajout de ce coup au répertoire, et depuis ta dernière réussite.
+    const since = Math.max(c.made || 0, S.repT[color][d.key] || 0, c.ok || 0, c.out || 0), late = d.dates.filter((t) => t > since);
+    if (late.length) saveCard({ ...c, out: Math.max(...late), dev: d.uci, box: 0, ok: 0, shown: 0, due: Math.min(c.due, Date.now()), at: Date.now() });
+  }
+}
+
+// Tes tout premiers coups, quand le répertoire n'en dit rien : contre chaque début fréquent, ce que tu joues d'habitude.
+export function firstMoves(color) {
+  const T = tree(color), start = T.get(keyOf(START)); if (!start) return [];
+  const rows = color === 'w' ? [{ path: [], node: start }] : [...start.moves.values()].filter((m) => m.n >= Math.max(3, start.n * .1)).sort((a, b) => b.n - a.n).slice(0, 3).map((m) => ({ path: [m.san], node: T.get(m.to) }));
+  return rows.filter((r) => r.node && !repMine(color, r.node.key).length).map((r) => ({ path: r.path, moves: [...r.node.moves.values()].sort((a, b) => b.n - a.n).slice(0, 4) }));
+}
 // Ordre de passage : tirage au sort qui favorise les fautes graves ou répétées. Une position vue dans les
 // 12 dernières heures passe à la fin, et on évite deux positions de la même partie dans une session.
 let draw = Math.random();
@@ -302,18 +346,19 @@ export function shuffle(list) {
 }
 export const redraw = () => { draw = Math.random(); };
 export function markShown(card) { const c = S.cards.get(card.id); if (c) saveCard({ ...c, shown: Date.now() }); }
-export const dueIn = (k) => shuffle(dueCards((c) => groupOf(c) === k));
+export const dueIn = (k) => shuffle(dueCards((c) => groupOf(c) === k, k === 'ailleurs'));
 
 export function answer(card, ok) {
   const c = S.cards.get(card.id) || card;
   const box = ok ? Math.min(c.box + 1, STEPS.length - 1) : 0;
-  saveCard({ ...c, at: Date.now(), box, ok: ok ? Date.now() : 0, again: ok ? false : c.again, seen: c.seen + 1, miss: c.miss + (ok ? 0 : 1), due: Date.now() + (ok ? STEPS[box] : 1) * DAY - DAY / 4 }); // ratée : elle revient le lendemain, pas dans la session suivante
+  saveCard({ ...c, at: Date.now(), box, ok: ok ? Date.now() : 0, again: ok ? false : c.again, ...(c.dev && { dev: ok ? '' : c.dev }), seen: c.seen + 1, miss: c.miss + (ok ? 0 : 1), due: Date.now() + (ok ? STEPS[box] : 1) * DAY - DAY / 4 }); // ratée : elle revient le lendemain, pas dans la session suivante
   logDone('cartes');
   logDone(groupOf(c));
 }
 export const dropCard = (id) => { const c = S.cards.get(id); if (c) { saveCard({ ...c, off: true, at: Date.now() }); touch(); bump(); } };
 export const cardsOf = (f = () => true) => [...S.cards.values()].filter((c) => !c.off && f(c));
-export const dueCards = (f = () => true) => cardsOf((c) => c.due <= Date.now() && f(c)).sort((a, b) => b.miss - a.miss || (b.n || 1) * (b.loss || 1) - (a.n || 1) * (a.loss || 1));
+// Les erreurs rangées à part ne sortent que si on les demande (`aside`).
+export const dueCards = (f = () => true, aside = false) => cardsOf((c) => c.due <= Date.now() && f(c) && (aside || groupOf(c) !== 'ailleurs')).sort((a, b) => b.miss - a.miss || (b.n || 1) * (b.loss || 1) - (a.n || 1) * (a.loss || 1));
 
 // ---------- Répertoire ----------
 // rep[couleur][position] = { fen, path, moves: [{san, uci, to}] }
@@ -323,6 +368,7 @@ const saveRep = () => { stampRep(Date.now()); kv('rep', S.rep); touch(); };
 // Note la date de chaque position ajoutée, modifiée ou retirée depuis le dernier enregistrement.
 const snap = { w: {}, b: {} };
 function stampRep(t) {
+  newRep();
   let hit = false;
   for (const c of ['w', 'b']) {
     const now = Object.fromEntries(Object.entries(S.rep[c]).map(([k, n]) => [k, JSON.stringify(n.moves)]));
@@ -587,8 +633,8 @@ export function repGaps(color) {
   }
   function add(M, st, i, g) {
     const k = st.before.key + st.uci;
-    const o = M.get(k) || { key: st.before.key, fen: st.before.fen, san: st.san, uci: st.uci, after: st.after, path: g.sans.slice(0, i), n: 0, w: 0, d: 0, l: 0 };
-    o.n++; o[g.res]++; M.set(k, o);
+    const o = M.get(k) || { key: st.before.key, fen: st.before.fen, san: st.san, uci: st.uci, after: st.after, path: g.sans.slice(0, i), n: 0, w: 0, d: 0, l: 0, dates: [] };
+    o.dates.push(g.date); o.n++; o[g.res]++; M.set(k, o);
   }
   const s = (M) => [...M.values()].sort((a, b) => b.n - a.n);
   return { dev: s(dev), gap: s(gap) };
@@ -883,7 +929,7 @@ export async function mergeState(d, own) {
   else { S.logs[d.dev] = { log: d.log || {}, since: d.since }; kv('logs', S.logs); }
   if (cards.length) await db.put('cards', cards);
   if (games.length) { await db.put('games', games); S.games = [...S.games, ...games].sort((a, b) => b.date - a.date); }
-  if (rep) { for (const c of ['w', 'b']) snap[c] = Object.fromEntries(Object.entries(S.rep[c]).map(([k, n]) => [k, K(n.moves)])); await kv('rep', S.rep); await kv('repT', S.repT); }
+  if (rep) { newRep(); for (const c of ['w', 'b']) snap[c] = Object.fromEntries(Object.entries(S.rep[c]).map(([k, n]) => [k, K(n.moves)])); await kv('rep', S.rep); await kv('repT', S.repT); }
   if (set) { setNotation(S.settings.notation === 'fr'); await kv('settings', S.settings); await kv('setT', S.setT); }
   bump();
 }

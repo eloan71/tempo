@@ -5,7 +5,7 @@ import { START, keyOf, turnOf, walk, play, line, fmt, pvToSan } from '../lib/che
 import { nameAt } from '../lib/book.js';
 import { Board } from './board.jsx';
 import { LessonList, nextLesson } from './lecon.jsx';
-import { Tabs, Steps, San, Badge, Wdl, EvalBar, useKeys, useAsync, nav, plural, save, Icon } from './bits.jsx';
+import { Tabs, Steps, San, Badge, Wdl, EvalBar, arrive, useKeys, useAsync, nav, plural, save, Icon } from './bits.jsx';
 
 export function Repertoire({ p }) {
   useStore();
@@ -17,8 +17,8 @@ export function Repertoire({ p }) {
   const ev = useAsync(() => (n ? evaluate(fen, { need: n.moves.map((m) => m.uci) }) : null), [fen, n?.moves.length]);
   const go = (x) => setI(Math.max(0, Math.min(sans.length, x)));
   useKeys({ ArrowLeft: () => go(i - 1), ArrowRight: () => go(i + 1) });
-  const load = (path) => { setSans(path); setI(path.length); scrollTo({ top: 0, behavior: 'smooth' }); };
-  const push = (san) => load([...cur, san]);
+  const load = (path) => { arrive(path, setSans, setI); scrollTo({ top: 0, behavior: 'smooth' }); };
+  const push = (san) => { setSans([...cur, san]); setI(i + 1); };
   const size = repSize(color), gaps = repGaps(color), building = running('build');
   const due = dueCards((c) => c.kind === 'repertoire' && c.color === color).length;
   const autos = autoList(color);
