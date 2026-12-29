@@ -850,7 +850,7 @@ export async function isThreat(card, uci) {
 
 // ---------- Parties contre Stockfish et bilan de la semaine ----------
 // La partie en cours contre le bot, gardée d'un rechargement à l'autre.
-export function keepPlay(g) { S.play = g && { color: g.color, lvl: g.lvl, base: g.base, sans: g.sans, from: g.from, end: g.end, id: g.id }; kv('play', S.play || null); }
+export function keepPlay(g) { S.play = g && { color: g.color, lvl: g.lvl, base: g.base, sans: g.sans, from: g.from, end: g.end, id: g.id, coach: g.coach, helped: g.helped, log: g.log }; kv('play', S.play || null); }
 export async function saveOwnGame(g) { await db.put('games', g); S.games = [g, ...S.games]; touch(); bump(); }
 export function week() {
   const DAYS = 7 * DAY, now = Date.now(), out = [];

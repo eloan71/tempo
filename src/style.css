@@ -222,3 +222,15 @@ nav>button .ic.mi,[data-theme] nav>button .ic.mi{width:31px;height:31px;stroke:n
 .first{margin-bottom:20px;display:grid;gap:12px}.fr{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center}.fr>span:first-child{min-width:104px}
 .apartl{min-width:0;overflow-x:auto;margin-top:18px;border-top:1px solid var(--line);padding-top:14px}.apartl summary{cursor:pointer;padding:4px 0}.apartl summary .mut{margin-left:8px}.apartl>p{margin:6px 0 12px;max-width:min(70ch,calc(100vw - 32px));position:sticky;left:0}
 @media(max-width:760px){.tr-d{display:none}}
+/* Partie coachée : la question du coach d'abord, le reste à la demande */
+.coachp{gap:10px}.cq{display:flex;gap:9px;align-items:center;line-height:1.2}.cq .bdg,.cnote .bdg{flex:none;width:22px;height:22px}.cq.t-danger,.cq.t-echec{color:var(--red)}.cq.t-chance{color:var(--grn)}
+.cnote{display:flex;gap:8px;align-items:center;color:var(--mut);padding-bottom:9px;border-bottom:1px solid var(--line)}.cnote .san{color:var(--ink)}.cwait{min-height:4.6em}
+.hints{display:grid;gap:6px}.hints li,.full{padding:9px 12px;background:var(--soft);border-radius:var(--rb)}
+.tour{border-top:1px solid var(--line);padding-top:10px}.tour summary{cursor:pointer;font-weight:600;padding:3px 0}.tour dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:7px 14px;margin:8px 0 0}.tour dt{font-weight:600;color:var(--mut)}.tour dd{margin:0}
+.lvl{font-size:.9375rem;display:flex;flex-wrap:wrap;gap:2px 14px}.lvl .link{font-size:inherit}
+.bilan{display:grid;gap:8px;border-top:1px solid var(--line);padding-top:12px}.bilan ul{display:grid;gap:4px}.bilan li{display:flex;justify-content:space-between;gap:14px;max-width:26em}.bilan b{font-variant-numeric:lining-nums tabular-nums;white-space:nowrap}
+.coachp>.acts{order:4}.coachp .tour{order:5}.coachp .lvl{order:6}.coachp .moves{order:7}
+@media(max-width:760px){body:has(.coachee) main{padding-top:max(6px,env(safe-area-inset-top))}.page.coachee{gap:4px}.coachee>.row{min-height:30px;flex-wrap:nowrap}.coachee h1{font-size:1.1875rem;line-height:1}.coachee .row .ghost{padding-block:0;min-height:30px;font-size:1rem}.coachee .split{gap:4px}
+.coachee .dit,.coachee .hints li:not(:last-child){display:none}.coachee .hints li,.coachee .full{padding:7px 10px}
+.coachee .bw{grid-template-columns:minmax(0,1fr) auto}.coachee .bw>.board{grid-row:1;grid-column:1/-1}.coachee .mat{grid-row:2;height:22px;margin-top:4px}.coachee .mat.bot{grid-column:1}.coachee .mat.top{grid-column:2}
+.coachee .panel{padding:10px 14px;gap:5px}.coachee .cq{font-size:1.1875rem}.coachee .panel p,.coachee .hints{line-height:1.34}.coachp .cnote{order:3;border:0;padding:0}.cwait{min-height:5em}.lvl .link{padding:5px 0}body:has(.coachee) .dock{padding-block:7px}body:has(.coachee) .dock button{min-height:44px}}
