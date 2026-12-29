@@ -216,8 +216,8 @@ nav>button .ic.mi,[data-theme] nav>button .ic.mi{width:31px;height:31px;stroke:n
 .kinds button>span:first-child{display:grid;gap:6px}.kinds strong{font-size:1.125rem;line-height:1.1}.kinds .mut{font-size:.9375rem;line-height:1.1}.kinds .todo b{font-size:1.375rem;font-variant-numeric:lining-nums}.kinds .ok{grid-column:2/-1;justify-self:end;padding-right:4px}.kinds button>.ic{color:var(--mut);width:18px}
 .duo{position:relative;height:6px;border-radius:3px;background:var(--soft);overflow:hidden}.duo i{position:absolute;inset:0 auto 0 0;background:var(--w);opacity:.55}.duo .top{opacity:1}
 }
-/* Arrivée d'une position : le dernier coup glisse un peu plus lentement que d'habitude, pour qu'on le voie */
-.bw.joue .pc:not(.on){transition-duration:.48s}
+/* Arrivée d'une position : les coups s'enchaînent, chaque pièce glisse le temps d'un pas */
+.bw.joue .pc{transition-duration:var(--pas)}
 .apart{display:flex;flex-wrap:wrap;gap:2px 14px;align-items:baseline;color:var(--mut);font-size:1rem}.apart b{color:var(--ink)}.apart .link{font-size:1rem}.tr-d{margin-top:18px;display:grid;gap:6px}
 .first{margin-bottom:20px;display:grid;gap:12px}.fr{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center}.fr>span:first-child{min-width:104px}
 .apartl{min-width:0;overflow-x:auto;margin-top:18px;border-top:1px solid var(--line);padding-top:14px}.apartl summary{cursor:pointer;padding:4px 0}.apartl summary .mut{margin-left:8px}.apartl>p{margin:6px 0 12px;max-width:min(70ch,calc(100vw - 32px));position:sticky;left:0}

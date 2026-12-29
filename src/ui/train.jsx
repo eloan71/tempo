@@ -6,7 +6,7 @@ import { whyGood, whyBad, TAGS, withTurn } from '../lib/explain.js';
 import { grade } from '../lib/score.js';
 import { Board, Mini } from './board.jsx';
 import { sound, confetti } from '../lib/fx.js';
-import { San, Badge, Steps, Dock, useArrival, useKeys, nav, plural, Icon } from './bits.jsx';
+import { San, Badge, Steps, Dock, useReplay, useKeys, nav, plural, Icon } from './bits.jsx';
 
 const onlyMate = (s) => (s?.mate > 0 ? s : undefined); // vu de l'adversaire, on ne commente pas l'avantage
 const match = (f) => (c) => (!f.group || groupOf(c) === f.group) && (!f.tag || c.tag === f.tag) && (!f.color || c.color === f.color) && (!f.id || c.id === f.id);
@@ -57,12 +57,12 @@ function Session({ run, setRun, first, more }) {
   const [seen, setAt] = useState(null), [flip, setFlip] = useState(false);
   // `at` : étape affichée, null = la dernière. Étapes : les coups d'avant, la position à travailler (max), puis le coup essayé s'il y en a un (end).
   const max = card?.path.length || 0, end = max + (r?.after ? 1 : 0), at = seen === null || seen >= end ? null : seen;
-  const i = at ?? end, look = (n) => setAt(n >= end ? null : Math.max(0, n)), retry = () => { setR(null); setAt(null); };
+  const i = at ?? end, look = (n) => { rp.stop(); setAt(n >= end ? null : Math.max(0, n)); }, retry = () => { setR(null); setAt(null); };
   useKeys({ ArrowLeft: () => end && look(i - 1), ArrowRight: () => look(i + 1) });
   useEffect(() => { setAt(null); setFlip(false); if (card) markShown(card); }, [card?.id]);
-  const arr = useArrival(card?.id, max > 0, !!first && run.i === 0), hold = arr === 'avant' && at === null && !r;
+  const rp = useReplay(card?.id, card?.path || [], !!first && run.i === 0), hold = at === null && !r && rp.frame, now = hold ? rp.k : i;
   const list = useRef(null); // sur téléphone, la liste défile : le coup affiché reste visible
-  useEffect(() => { const e = list.current, b = e?.querySelector('.on'); if (b) e.scrollLeft = b.offsetLeft - e.offsetLeft - e.clientWidth / 2; }, [card?.id, at]);
+  useEffect(() => { const e = list.current, b = e?.querySelector('.on'); if (b) e.scrollLeft = b.offsetLeft - e.offsetLeft - e.clientWidth / 2; }, [card?.id, at, now]);
   // « Voir la réponse » apparaît là où était « Position suivante » : un double appui ne doit pas la révéler (elle compterait comme ratée).
   const [ask, setAsk] = useState(false); // la réponse demandée est en calcul
   const born = useRef(0), tooFast = () => !r && Date.now() - born.current < 350;
@@ -77,7 +77,7 @@ function Session({ run, setRun, first, more }) {
   const steps = replay(card.path), lastStep = steps[(at ?? max) - 1];
   const hunt = card.kind === 'menace' && !saw, turned = withTurn(card.fen, card.color === 'w' ? 'b' : 'w');
   const past = at === null ? null : at === max ? (hunt ? turned : card.fen) : lastStep?.after || START;
-  const fen = hold ? lastStep.before : past || r?.after || (hunt ? turned : card.fen);
+  const fen = hold ? hold.fen : past || r?.after || (hunt ? turned : card.fen);
   const next = () => { const row = missed ? 0 : (run.row || 0) + 1; setR(null); setMissed(false); setSaw(false); setRun({ ...run, row, top: Math.max(run.top || 0, row), marks: [...(run.marks || []), !missed], i: run.i + 1, good: run.good + (missed ? 0 : 1) }); };
 
   const parried = (t, s) => t + (card.kind === 'menace' && s && !/pare la menace/.test(t) && !(s.mate < 0) && !(s.cp < -300) ? ` Et sa menace ${fmt(play(turned, card.threat)?.san)} ne fait plus mal.` : '');
@@ -138,9 +138,9 @@ function Session({ run, setRun, first, more }) {
     <div class="row"><h1>{card.kind === 'repertoire' ? 'Quel est ton coup ici ?' : hunt ? "Si c'était à l'adversaire de jouer, que ferait-il ?" : card.kind === 'menace' ? 'Empêche-le' : card.kind === 'mat' ? `Trouve le mat en ${card.mate}` : 'Trouve mieux que dans ta partie'}</h1>{run.row > 1 && <span class="combo" key={run.row}>{run.row} d'affilée</span>}<button class="ghost" onClick={() => setRun(null)}>Arrêter</button></div>
     <Bar run={run} />
     <div class="split">
-      <div class="left"><div class={'bw nobar' + (arr === 'joue' && !r ? ' joue' : '')}><Board key={card.id} fen={fen} flip={(card.color === 'b') !== flip} onMove={hunt ? onThreat : onMove} movable={!r && !past && !hold} last={hold ? null : r && !past ? [r.uci.slice(0, 2), r.uci.slice(2, 4)] : lastStep && [lastStep.uci.slice(0, 2), lastStep.uci.slice(2, 4)]} arrows={past ? [] : r?.st === 'non' && r.reply ? [{ uci: r.reply.pv[0], kind: 'bad' }] : saw && !r ? [{ uci: card.threat, kind: 'bad' }] : []} mark={!past && r?.st && r.st !== 'autre' ? { sq: r.uci.slice(2, 4), kind: r.st === 'non' ? 'no' : 'yes' } : null} /></div>
+      <div class="left"><div class={'bw nobar' + (hold ? ' joue' : '')} style={{ '--pas': rp.step * .85 + 'ms' }} onPointerDown={rp.stop}><Board key={card.id} fen={fen} flip={(card.color === 'b') !== flip} onMove={hunt ? onThreat : onMove} movable={!r && !past && !hold} last={hold ? hold.last : r && !past ? [r.uci.slice(0, 2), r.uci.slice(2, 4)] : lastStep && [lastStep.uci.slice(0, 2), lastStep.uci.slice(2, 4)]} arrows={past ? [] : r?.st === 'non' && r.reply ? [{ uci: r.reply.pv[0], kind: 'bad' }] : saw && !r ? [{ uci: card.threat, kind: 'bad' }] : []} mark={!past && r?.st && r.st !== 'autre' ? { sq: r.uci.slice(2, 4), kind: r.st === 'non' ? 'no' : 'yes' } : null} /></div>
         <Steps i={i} max={end} go={look} flip={() => setFlip(!flip)} extra={past && <button class="primary" onClick={() => setAt(null)}>Revenir à l'exercice</button>} />
-        <p class="moves path" ref={list}>{card.path.map((s, k) => <button key={k} class={k === i - 1 ? 'on' : ''} onClick={() => look(k + 1)}>{k % 2 ? '' : `${k / 2 + 1}. `}{fmt(s)}</button>)}{r?.after && <button class={i === end ? 'on' : ''} onClick={() => look(end)}>{r.hunt || max % 2 ? '' : `${max / 2 + 1}. `}{fmt(r.san)}</button>}</p></div>
+        <p class="moves path" ref={list}>{card.path.map((s, k) => <button key={k} class={k === now - 1 ? 'on' : ''} onClick={() => look(k + 1)}>{k % 2 ? '' : `${k / 2 + 1}. `}{fmt(s)}</button>)}{r?.after && <button class={i === end ? 'on' : ''} onClick={() => look(end)}>{r.hunt || max % 2 ? '' : `${max / 2 + 1}. `}{fmt(r.san)}</button>}</p></div>
       <div class="right" aria-live="polite"><section class="panel">
         {!r && hunt && <><h2>Joue le coup que tu redoutes</h2><p>Déplace une pièce {card.color === 'w' ? 'noire' : 'blanche'} : quelle est la menace ?{card.mate ? ' Ton roi est concerné.' : ''}</p><button disabled={ask} onClick={revealThreat}>{ask ? 'Stockfish vérifie…' : 'Voir la menace'}</button></>}
         {r?.hunt && <><h2><San>{r.san}</San> {r.st === 'ok' && <span class="ok">Bien vu</span>}{r.st === 'vu' && <span class="mut">sa menace</span>}</h2><p>{r.text}{r.uci === card.threat && card.real ? " Dans ta partie, c'est ce qu'il a joué." : ''}</p>

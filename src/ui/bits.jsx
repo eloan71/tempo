@@ -1,8 +1,8 @@
 // Petits éléments réutilisés partout.
-import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { bump, S, setSettings, evaluate } from '../lib/store.js';
 import { show, forWhite, win, GRADE_NAME, GRADE_IS } from '../lib/score.js';
-import { fmt, turnOf, Chess } from '../lib/chess.js';
+import { fmt, turnOf, Chess, replay, START } from '../lib/chess.js';
 import { five } from '../lib/cinq.js';
 import MENU from '../icones.js';
 
@@ -107,18 +107,17 @@ export function useKeys(map) {
     addEventListener('keydown', f); return () => removeEventListener('keydown', f);
   });
 }
-// L'arrivée d'une position : d'abord celle d'avant, puis le dernier coup se joue. 'avant' : on attend, 'joue' : la pièce glisse, '' : à toi.
-export function useArrival(id, on, skip) {
-  const [x, set] = useState({ id: skip ? id : null, s: '' }), s = x.id === id ? x.s : on ? 'avant' : '';
-  useEffect(() => {
-    if (s !== 'avant') return;
-    const a = setTimeout(() => set({ id, s: 'joue' }), 550), b = setTimeout(() => set((v) => (v.id === id ? { id, s: '' } : v)), 1150);
-    return () => { clearTimeout(a); clearTimeout(b); };
-  }, [id, on]);
-  return s;
+// L'arrivée d'une position : tous les coups se rejouent très vite depuis le début, puis c'est à toi. Milieu de partie : les 12 derniers.
+// `frame` : la position à montrer en attendant, null quand c'est fini. `stop` : passer tout de suite à la fin.
+export function useReplay(id, path, skip) {
+  const n = path.length, from = n > 24 ? n - 12 : 0, step = Math.round(Math.max(120, Math.min(260, 2600 / (n - from || 1))));
+  const calm = matchMedia('(prefers-reduced-motion: reduce)').matches, steps = useMemo(() => replay(path), [id]), timers = useRef([]);
+  const [x, set] = useState({ id: skip ? id : null, k: n }), k = x.id === id ? x.k : calm ? n : from;
+  const clear = () => { timers.current.forEach(clearTimeout); timers.current = []; };
+  useEffect(() => { if (k < n) for (let m = from + 1; m <= n; m++) timers.current.push(setTimeout(() => set({ id, k: m }), 400 + (m - from - 1) * step + (m === n ? 120 : 0))); return clear; }, [id]);
+  const st = steps[k - 1];
+  return { k, step, frame: k < n ? { fen: st?.after || START, last: st && [st.uci.slice(0, 2), st.uci.slice(2, 4)] } : null, stop: () => { if (k < n) { clear(); set({ id, k: n }); } } };
 }
-// Même chose pour une page où l'on se promène dans les coups : on charge l'avant-dernière position, puis on avance.
-export const arrive = (path, setSans, setI) => { const n = path.length; setSans(path); setI(Math.max(0, n - 1)); if (n) setTimeout(() => setI((i) => (i === n - 1 ? n : i)), 550); };
 export const BarSwitch = () => <button class="icon" aria-pressed={!!S.settings.bar5} aria-label={S.settings.bar5 ? 'Revenir à la barre classique' : 'Passer à la barre 5 couleurs'} title={S.settings.bar5 ? 'Barre classique' : 'Barre 5 couleurs'} onClick={() => setSettings({ bar5: !S.settings.bar5 })}><span class="bar5"><u /><u /><u /><u /><u /></span></button>;
 // Le bouton pour continuer. Sur téléphone, il reste en bas de l'écran : on enchaîne sans faire défiler la page.
 export const Dock = ({ children }) => <div class="dock">{children}</div>;

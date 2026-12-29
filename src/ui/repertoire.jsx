@@ -5,7 +5,7 @@ import { START, keyOf, turnOf, walk, play, line, fmt, pvToSan } from '../lib/che
 import { nameAt } from '../lib/book.js';
 import { Board } from './board.jsx';
 import { LessonList, nextLesson } from './lecon.jsx';
-import { Tabs, Steps, San, Badge, Wdl, EvalBar, arrive, useKeys, useAsync, nav, plural, save, Icon } from './bits.jsx';
+import { Tabs, Steps, San, Badge, Wdl, EvalBar, useReplay, useKeys, useAsync, nav, plural, save, Icon } from './bits.jsx';
 
 export function Repertoire({ p }) {
   useStore();
@@ -15,9 +15,10 @@ export function Repertoire({ p }) {
   const cur = sans.slice(0, i), steps = walk(cur), st = steps[steps.length - 1];
   const fen = st?.after.fen || START, key = keyOf(fen), mine = turnOf(fen) === color, n = repAt(color, key);
   const ev = useAsync(() => (n ? evaluate(fen, { need: n.moves.map((m) => m.uci) }) : null), [fen, n?.moves.length]);
-  const go = (x) => setI(Math.max(0, Math.min(sans.length, x)));
+  const go = (x) => { rp.stop(); setI(Math.max(0, Math.min(sans.length, x))); };
   useKeys({ ArrowLeft: () => go(i - 1), ArrowRight: () => go(i + 1) });
-  const load = (path) => { arrive(path, setSans, setI); scrollTo({ top: 0, behavior: 'smooth' }); };
+  const [rep, setRep] = useState({ id: 0, path: [] }), rp = useReplay(rep.id, rep.path), show = rp.frame;
+  const load = (path) => { setSans(path); setI(path.length); setRep({ id: rep.id + 1, path }); scrollTo({ top: 0, behavior: 'smooth' }); };
   const push = (san) => { setSans([...cur, san]); setI(i + 1); };
   const size = repSize(color), gaps = repGaps(color), building = running('build');
   const due = dueCards((c) => c.kind === 'repertoire' && c.color === color).length;
@@ -46,7 +47,7 @@ export function Repertoire({ p }) {
       <section class="panel"><h2>Réviser</h2><p>Une position, ton coup, et on passe à la suivante. Comme sur Chessbook.</p><p class="mut">{due ? `${plural(due, 'réponse')} à revoir aujourd'hui` : 'Rien à revoir aujourd\'hui'}{later ? `, ${later} prévue${later > 1 ? 's' : ''} les jours suivants.` : '.'}</p><button class="primary" disabled={!due} onClick={() => nav('entrainement', { go: 1, group: 'repertoire', color })}>Réviser</button></section>
       <section class="panel"><h2>Comprendre</h2><p>Une ouverture entière, expliquée coup par coup, jusqu'à une position gagnante. Tu choisis ce que l'adversaire répond.</p><p class="mut">{les ? `Prochaine : ${les.name?.name || line(les.path.slice(0, 4))}.` : ''}</p><button class="primary" disabled={!les} onClick={() => nav('lecon', { color, id: les.id, path: les.path, name: les.name?.name })}>Commencer</button></section></div>}
     <div class="split">
-      <div class="left"><div class="bw nobar"><Board fen={fen} flip={flip} onMove={(u) => { const r = play(fen, u); addLine(color, [...cur, r.san]); push(r.san); }} last={st && [st.uci.slice(0, 2), st.uci.slice(2, 4)]} arrows={(n?.moves || []).map((m) => ({ uci: m.uci, kind: 'info' }))} /></div>
+      <div class="left"><div class={'bw nobar' + (show ? ' joue' : '')} style={{ '--pas': rp.step * .85 + 'ms' }} onPointerDown={rp.stop}><Board key={rep.id} movable={!show} fen={show ? show.fen : fen} flip={flip} onMove={(u) => { const r = play(fen, u); addLine(color, [...cur, r.san]); push(r.san); }} last={show ? show.last : st && [st.uci.slice(0, 2), st.uci.slice(2, 4)]} arrows={(show ? [] : n?.moves || []).map((m) => ({ uci: m.uci, kind: 'info' }))} /></div>
         <Steps i={i} max={sans.length} go={go} flip={() => setFlip(!flip)} extra={<button class="ghost" onClick={() => nav('labo', { color, path: cur })}>Tester au labo</button>} />
         <p class="moves">{name && <strong>{name.name}. </strong>}{line(cur) || 'Position de départ'}</p></div>
       <div class="right"><section class="panel"><h2>{mine ? 'Ta réponse' : 'Coups adverses prévus'}</h2>
