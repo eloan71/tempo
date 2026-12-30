@@ -6,6 +6,7 @@ import { whyGood, whyBad, TAGS, withTurn } from '../lib/explain.js';
 import { grade } from '../lib/score.js';
 import { Board, Mini } from './board.jsx';
 import { sound, confetti } from '../lib/fx.js';
+import { NextStep } from './next.jsx';
 import { San, Badge, Steps, Dock, useReplay, useKeys, nav, plural, Icon } from './bits.jsx';
 
 const onlyMate = (s) => (s?.mate > 0 ? s : undefined); // vu de l'adversaire, on ne commente pas l'avantage
@@ -14,8 +15,8 @@ const match = (f) => (c) => (!f.group || groupOf(c) === f.group) && (!f.tag || c
 export function Train({ p }) {
   useStore();
   const [run, setRun] = useState(() => (p.go ? pick(p) : null));
-  function pick(f) { const l = f.id ? cardsOf(match(f)) : shuffle(dueCards(match(f), f.group === 'ailleurs')); return l.length ? { list: l.slice(0, 12), i: 0, good: 0 } : null; }
-  if (run) return <Session run={run} setRun={setRun} first={p.first} more={() => pick({ group: p.id ? 'partie' : p.group, color: p.color }) || pick({})} />;
+  function pick(f) { const l = f.id ? cardsOf(match(f)) : shuffle(dueCards(match(f), f.group === 'ailleurs')); return l.length ? { list: l.slice(0, f.n || 12), i: 0, good: 0 } : null; }
+  if (run) return <Session run={run} setRun={setRun} first={p.first} step={p.step} more={() => pick({ group: p.id ? 'partie' : p.group, color: p.color }) || pick({})} />;
   const due = shuffle(dueCards());
   const next = cardsOf((c) => c.due > Date.now() && groupOf(c) !== 'ailleurs').sort((a, b) => a.due - b.due)[0];
   const lead = due[0] || next;
@@ -49,7 +50,7 @@ function Progress({ id }) {
 
 const Bar = ({ run }) => <div class="segs" role="img" aria-label={`Exercice ${Math.min(run.i + 1, run.list.length)} sur ${run.list.length}`}>{run.list.map((c, k) => <i key={c.id} class={k < run.i ? (run.marks?.[k] ? 'ok' : 'ko') : k === run.i ? 'now' : ''} />)}</div>;
 
-function Session({ run, setRun, first, more }) {
+function Session({ run, setRun, first, step, more }) {
   const card = run.list[run.i];
   const [r, setR] = useState(null); // résultat du dernier essai
   const [missed, setMissed] = useState(false);
@@ -71,7 +72,7 @@ function Session({ run, setRun, first, more }) {
   // Coup déjà joué sur l'échiquier de l'accueil.
   useEffect(() => { if (first && card) onMove(first); }, []);
   useEffect(() => { if (!card) { sound('bravo'); if (run.good) confetti(); } }, [!card]);
-  if (!card) return <div class="page end"><header><h1>{run.good === run.list.length ? 'Sans faute !' : 'Session terminée'}</h1><p>{run.good} sur {run.list.length} réussies du premier coup.{run.top > 1 && ` Meilleure série : ${run.top}.`}</p></header><Bar run={run} /><div class="acts">{dueCards().length > 0 && <button class="primary" onClick={() => setRun(more())}>Continuer avec d'autres positions</button>}<button onClick={() => setRun(null)}>Retour à l'entraînement</button><button onClick={() => nav('coach')}>Voir le coach</button></div></div>;
+  if (!card) return <div class="page end"><header><h1>{run.good === run.list.length ? 'Sans faute !' : 'Session terminée'}</h1><p>{run.good} sur {run.list.length} réussies du premier coup.{run.top > 1 && ` Meilleure série : ${run.top}.`}</p></header><Bar run={run} /><div class="acts">{step && <NextStep />}{dueCards().length > 0 && <button class={step ? '' : 'primary'} onClick={() => setRun(more())}>Continuer avec d'autres positions</button>}<button onClick={() => setRun(null)}>Retour à l'entraînement</button><button onClick={() => nav('coach')}>Voir le coach</button></div></div>;
   const stray = groupOf(card) === 'ailleurs' || groupOf(card) === 'ouverture' ? strayOf(card) : null, gone = stray && { n: Math.floor(stray.ply / 2) + 1, want: stray.want.map(fmt).join(' ou '), san: fmt(stray.san) };
   const key = keyOf(card.fen), rep = repMine(card.color, key);
   const steps = replay(card.path), lastStep = steps[(at ?? max) - 1];

@@ -5,6 +5,8 @@ import { fromPgn } from '../lib/sources.js';
 import { fmt, pvToSan, play, replay, START, walk, line } from '../lib/chess.js';
 import { Board, Mini } from './board.jsx';
 import { TAGS } from '../lib/explain.js';
+import { focus, keepFocus, program, FAST } from '../lib/plan.js';
+import { startStep } from './next.jsx';
 import { nameAt } from '../lib/book.js';
 import { nav, San, Wdl, plural, CLS, when, Icon, Tabs } from './bits.jsx';
 
@@ -47,45 +49,47 @@ const PH = { ouverture: 'Ouverture', milieu: 'Milieu de partie', finale: 'Finale
 
 export function Coach() {
   useStore();
+  const seen = S.games.length ? diagnosis().count : 0;
+  useEffect(() => { if (seen) keepFocus(); }, [seen]);
   if (!S.games.length) return <Welcome />;
   const d = diagnosis(), due = dueCards();
-  const top = d.tags[0];
   const lk = ['w', 'b'].flatMap(leaks).sort((a, b) => b.cost - a.cost);
   // Une erreur corrigée quitte la liste : la suivante prend sa place. Elle ne revient que si tu la rejoues en partie.
   const open = lk.filter((l) => { const x = leakState(l); return x.k !== 'fixed' && !(x.card?.due > Date.now()) && !x.card?.off && !strayLeak(l); });
   const leak = open.find((l) => l.move.n >= 2) || open[0], lst = leak && leakState(leak);
   const fav = openingsOf('w')[0];
-  const themed = top ? dueCards((c) => c.tag === top.tag) : [];
-  const men = dueIn('menace').length, rep = dueIn('repertoire').length;
-  const plan = [
-    men > 0 || doneToday('menace') ? { k: 'menace', goal: 5, t: 'Voir venir 5 menaces', s: men ? `${men} ratée${men > 1 ? 's' : ''} dans tes parties` : 'Tout est revu', go: () => nav('entrainement', { go: 1, group: 'menace' }), b: 'Commencer', off: !men } : null,
-rep > 0 || doneToday('repertoire') ? { k: 'repertoire', goal: 10, t: 'Réviser 10 coups de ton répertoire', s: rep ? `${rep} à revoir` : 'Tout est revu', go: () => nav('entrainement', { go: 1, group: 'repertoire' }), off: !rep } : null,
+  const f = focus(), steps = program(), now = steps.find((x) => !x.ok), first = steps.find((x) => x.k === 'theme');
+  const themed = first ? dueCards((c) => (first.p.tag ? c.tag === first.p.tag : groupOf(c) === first.p.group && c.kind !== 'menace')) : [];
+  const bonus = [
     { k: 'labo', goal: 5, t: 'Punir 5 coups bizarres', s: fav ? `Au labo, dans ta ${fav.name.toLowerCase()}`.replace('ta système', 'ton système').replace('ta gambit', 'ton gambit').replace('ta début', 'ton début') : 'Au labo', go: () => nav('labo', { color: 'w', odd: 1 }), b: 'Ouvrir le labo' },
     leak ? { k: 'fuite', t: `Arrêter de jouer ${fmt(leak.move.san)}`, s: `${lst.k === 'again' ? 'Tu l\'as rejoué depuis ta correction. ' : ''}Joue plutôt ${fmt(pvToSan(leak.node.fen, leak.best.pv, 1)[0])} (coup ${Math.floor(leak.node.ply / 2) + 1}${nameAt(leak.node.key) ? `, ${nameAt(leak.node.key).family}` : ''})`, go: () => (lst.card ? nav('entrainement', { go: 1, id: leak.id }) : nav('ouvertures', { color: leak.color, path: leak.node.path })), b: 'Regarder' } : null,
   ].filter(Boolean);
+  const tags = [...d.tags].sort((a, b) => (a.tag === 'positionnel') - (b.tag === 'positionnel')); // déjà triées par coût
   const pend = pendingReviews(20).length, busy = running('review') || running('scan');
   const worst = Object.entries(d.phases).map(([k, v]) => ({ k, avg: v.bad / v.n, ...v })).sort((a, b) => b.avg - a.avg);
   const maxP = Math.max(...worst.map((x) => x.avg), 0.01);
   const puz = shuffle(themed)[0] || shuffle(due.filter((c) => c.kind !== 'menace'))[0], sk = streak(), before = puz && replay(puz.path).pop();
   return <div class="page home">
-    <section class="fix"><header><h1>Que veux-tu corriger ?</h1><p>{d.count ? `Stockfish a relu ${d.count > 1 ? `tes ${d.count} dernières parties` : 'ta dernière partie'}. Voici ce que tu peux rattraper.` : 'Stockfish relit tes parties, les exercices arrivent au fur et à mesure.'}</p></header>
-      <div class="fixes">{['partie', 'ouverture', 'mat'].map((k) => { const l = dueIn(k), c = l[0], n = doneToday(k), all = cardsOf((x) => groupOf(x) === k), good = all.filter((x) => x.box > 0).length; return <button key={k} class="tile" disabled={!c} onClick={() => nav('entrainement', { go: 1, group: k })}>
-        <Mini fen={c?.fen || START} flip={c?.color === 'b'} /><span><strong>{GROUPS[k].t}</strong><span class="mut">{GROUPS[k].s}</span><b class={c ? 'todo' : 'mut'}>{c ? `${plural(l.length, 'position')} à corriger` : busy ? 'Stockfish cherche…' : n ? 'Tout est corrigé pour aujourd\'hui' : 'Rien à corriger pour l\'instant'}</b>{all.length > 0 && <span class="prog"><span class="track"><i style={{ width: (good / all.length) * 100 + '%' }} /></span><span class="mut">{good} sur {all.length} corrigée{good > 1 ? 's' : ''}</span></span>}</span></button>; })}</div></section>
-    <div class="hero"><div class="lead"><header><h2>{top ? TAGS[top.tag].you : busy ? 'Stockfish relit tes parties' : 'Pas encore de diagnostic'}</h2>
-      <p>{top ? <>{top.n} fois sur tes {d.count} dernières parties. {TAGS[top.tag].tip}</> : busy ? "Les résultats arrivent au fur et à mesure." : "Lance la relecture de tes parties pour savoir ce qui te coûte le plus de points."}</p>
-      <div class="acts">{themed.length > 0 && <button class="primary" onClick={() => nav('entrainement', { go: 1, tag: top.tag })}>M'entraîner là-dessus ({themed.length})</button>}
-        {pend > 0 && !busy && <button class={themed.length ? '' : 'primary'} onClick={() => reviewMany(20)}>Relire {plural(pend, 'partie')}</button>}
-        {!pend && !busy && pendingReviews(100).length > 0 && <button onClick={() => reviewMany(d.count + 20)}>Relire 20 parties de plus</button>}</div>
-    </header>
-      <div class="streak"><Icon n="fire" /><b>{sk.n ? `${plural(sk.n, 'jour')} d'affilée` : 'Lance ta série aujourd\'hui'}</b><span class="days">{sk.week.map((x) => <i key={x.d} class={(x.on ? 'on' : '') + (x.now ? ' now' : '') + (x.later ? ' later' : '')} title={new Date(x.d + 'T12:00').toLocaleDateString('fr-FR', { weekday: 'long' })}>{new Date(x.d + 'T12:00').toLocaleDateString('fr-FR', { weekday: 'narrow' })}</i>)}</span></div></div>
+    <div class="hero"><div class="lead"><header><h1>{steps.every((x) => x.ok) ? 'C\'est fait pour aujourd\'hui' : 'À travailler maintenant'}</h1>
+      {f ? <><p><strong>Ton point faible du moment : {TAGS[f.tag].name.toLowerCase()}.</strong> {plural(f.n, 'fois', 'fois')} sur {f.count > 1 ? `tes ${f.count} dernières parties` : 'ta dernière partie'}. {TAGS[f.tag].tip}</p>
+        {f.before + f.now > 2 && <p class={'trend ' + (f.now < f.before ? 'up' : f.now > f.before ? 'down' : 'mut')}>{f.now < f.before ? 'Ça s\'améliore' : f.now > f.before ? 'Ça ne baisse pas encore' : 'Ça ne bouge pas encore'} : {f.now} sur tes 10 dernières parties, {f.before} sur les 10 d'avant.</p>}</>
+        : <p>{busy ? 'Stockfish relit tes parties. Ton point faible s\'affichera ici.' : 'Fais relire tes parties à Stockfish : il trouvera ton point faible.'}</p>}</header>
+      <section class="today"><ol class="plan jour">{steps.map((x) => <li key={x.k} class={x === now ? 'now' : x.ok ? 'done' : ''}><button disabled={x.ok && !x.left} onClick={() => startStep(x)}><span class="tick" style={{ '--p': Math.min(100, (x.done / x.goal) * 100) + '%' }}>{x.ok ? <Icon n="check" /> : x.goal > 1 ? `${x.done}/${x.goal}` : <Icon n={x.k === 'relire' ? 'games' : 'play'} />}</span><span><strong>{x.t}</strong>{x === now && <span class="mut">{x.s}</span>}</span>{x === now ? <span class="go1">{x.done ? 'Continuer' : 'Commencer'}</span> : <Icon n="next" />}</button></li>)}</ol></section>
+      <div class="streak"><Icon n="fire" /><b>{sk.n ? `${plural(sk.n, 'jour')} d'affilée` : 'Lance ta série aujourd\'hui'}</b><span class="days">{sk.week.map((x) => <i key={x.d} class={(x.on ? 'on' : '') + (x.now ? ' now' : '') + (x.later ? ' later' : '')} title={new Date(x.d + 'T12:00').toLocaleDateString('fr-FR', { weekday: 'long' })}>{new Date(x.d + 'T12:00').toLocaleDateString('fr-FR', { weekday: 'narrow' })}</i>)}</span></div>
+      <details class="pourquoi"><summary>Pourquoi ce programme ?</summary><p>On progresse en faisant moins de grosses fautes. Alors tu corriges les tiennes, tu relis tes défaites, puis tu appliques dans une vraie partie. Une seule faute à la fois, la même pendant une semaine.</p>{FAST() && <p>Tu joues surtout vite. Garde aussi des parties de 10 minutes ou plus : c'est là que tu as le temps de réfléchir.</p>}<p>Les vidéos aident à comprendre une idée. Mais c'est en la jouant que tu la retiens.</p></details>
+      <div class="acts">{pend > 0 && !busy && <button onClick={() => reviewMany(20)}>Relire {plural(pend, 'partie')}</button>}
+        {!pend && !busy && pendingReviews(100).length > 0 && <button onClick={() => reviewMany(d.count + 20)}>Relire 20 parties de plus</button>}</div></div>
       {puz && <figure><Board fen={puz.fen} flip={puz.color === 'b'} onMove={(u) => nav('entrainement', { go: 1, id: puz.id, first: u })} last={before && [before.uci.slice(0, 2), before.uci.slice(2, 4)]} />
         <figcaption>{puz.color === 'w' ? 'Les blancs jouent.' : 'Les noirs jouent.'} {puz.played ? <>Tu avais joué <San>{play(puz.fen, puz.played)?.san}</San> : trouve mieux, directement ici.</> : 'Quel est le coup de ton répertoire ?'}</figcaption></figure>}</div>
-    <section class="today"><h2>À faire aussi aujourd'hui</h2><ul class="plan">{plan.map((x) => { const n = doneToday(x.k), ok = x.goal && n >= x.goal; return <li key={x.k} class={ok ? 'done' : ''}><button disabled={x.off} onClick={x.go}><span class={'tick' + (x.goal ? '' : ' red')} style={{ '--p': x.goal ? Math.min(100, (n / x.goal) * 100) + '%' : '0%' }}>{ok ? <Icon n="check" /> : x.goal ? `${n}/${x.goal}` : <Icon n="x" />}</span><span><strong>{x.t}</strong><span class="mut" style={{ display: 'block' }}>{x.s}</span></span><Icon n="next" /></button></li>; })}</ul></section>
+    <section class="fix"><header><h2>Choisir toi-même</h2><p>{d.count ? `Stockfish a relu ${d.count > 1 ? `tes ${d.count} dernières parties` : 'ta dernière partie'}. Voici ce que tu peux rattraper.` : 'Stockfish relit tes parties, les exercices arrivent au fur et à mesure.'}</p></header>
+      <div class="fixes">{['partie', 'ouverture', 'mat'].map((k) => { const l = dueIn(k), c = l[0], n = doneToday(k), all = cardsOf((x) => groupOf(x) === k), good = all.filter((x) => x.box > 0).length; return <button key={k} class="tile" disabled={!c} onClick={() => nav('entrainement', { go: 1, group: k })}>
+        <Mini fen={c?.fen || START} flip={c?.color === 'b'} /><span><strong>{GROUPS[k].t}</strong><span class="mut">{GROUPS[k].s}</span><b class={c ? 'todo' : 'mut'}>{c ? `${plural(l.length, 'position')} à corriger` : busy ? 'Stockfish cherche…' : n ? 'Tout est corrigé pour aujourd\'hui' : 'Rien à corriger pour l\'instant'}</b>{all.length > 0 && <span class="prog"><span class="track"><i style={{ width: (good / all.length) * 100 + '%' }} /></span><span class="mut">{good} sur {all.length} corrigée{good > 1 ? 's' : ''}</span></span>}</span></button>; })}</div>
+      <ul class="plan bonus">{bonus.map((x) => { const n = doneToday(x.k), ok = x.goal && n >= x.goal; return <li key={x.k} class={ok ? 'done' : ''}><button onClick={x.go}><span class={'tick' + (x.goal ? '' : ' red')} style={{ '--p': x.goal ? Math.min(100, (n / x.goal) * 100) + '%' : '0%' }}>{ok ? <Icon n="check" /> : x.goal ? `${n}/${x.goal}` : <Icon n="x" />}</span><span><strong>{x.t}</strong><span class="mut" style={{ display: 'block' }}>{x.s}</span></span><Icon n="next" /></button></li>; })}</ul></section>
     <Form />
     <Week />
     <Faults />
-    {d.tags.length > 0 && <section><h2>Ce qui te coûte le plus</h2><p class="mut">Les fautes qui pèsent le plus sur tes {d.count} dernières parties relues, de la pire à la moins grave.</p>
-      <ul class="faults">{d.tags.slice(0, 6).map((t, k) => <li key={t.tag}><details open={k === 0}><summary class="fh"><strong>{TAGS[t.tag].name}</strong><span class="n">{plural(t.n, 'fois', 'fois')}</span><span class="track"><i style={{ width: (t.cost / d.tags[0].cost) * 100 + '%' }} /></span></summary><p class="mut">{TAGS[t.tag].tip}</p>
+    {d.tags.length > 0 && <section><h2>Ce qui te coûte le plus</h2><p class="mut">Les fautes qui pèsent le plus sur tes {d.count} dernières parties relues. Les plus concrètes d'abord, puis les choix de position, plus discrets.</p>
+      <ul class="faults">{tags.slice(0, 6).map((t, k) => <li key={t.tag}><details open={k === 0}><summary class="fh"><strong>{TAGS[t.tag].name}</strong><span class="n">{plural(t.n, 'fois', 'fois')}</span><span class="track"><i style={{ width: (t.cost / d.tags[0].cost) * 100 + '%' }} /></span></summary><p class="mut">{TAGS[t.tag].tip}</p>
         <ul class="ex">{t.ex.slice(0, 3).map((x) => { const st = replay(x.game.sans.slice(0, x.ply + 1)).pop(); return <li key={x.game.id + x.ply}><button class="tile row1" onClick={() => nav('partie', { id: x.game.id, ply: x.ply + 1 })}><Mini fen={st.after} flip={x.game.color === 'b'} uci={st.uci} /><span><strong>Contre {x.game.opp}, coup {Math.floor(x.ply / 2) + 1}</strong><span class="mut">{x.why}</span></span></button></li>; })}</ul></details></li>)}</ul></section>}
     <div class="two">
       {worst.length > 0 && <section><h2>À quel moment tu te trompes</h2><p class="mut">Plus la barre est longue, plus tu fais de fautes.</p><ul class="phase">{['ouverture', 'milieu', 'finale'].map((k) => { const x = worst.find((w) => w.k === k); return x && <li key={k}><span>{PH[k]}</span><span class="track"><i class={k === worst[0].k ? 'hot' : ''} style={{ width: (x.avg / maxP) * 100 + '%' }} /></span><b class="n">{x.bad ? `1 faute tous les ${Math.max(1, Math.round(x.n / x.bad))} coups` : 'aucune faute'}</b></li>; })}</ul></section>}
@@ -98,7 +102,7 @@ rep > 0 || doneToday('repertoire') ? { k: 'repertoire', goal: 10, t: 'Réviser 1
 function Week() {
   const [a, b] = week();
   if (!a.n && !b.n) return null;
-  const top = Object.entries(a.tags).sort((x, y) => y[1] - x[1])[0];
+  const top = Object.entries(a.tags).sort((x, y) => (x[0] === 'positionnel') - (y[0] === 'positionnel') || y[1] - x[1])[0];
   const diff = a.rating && b.rating ? a.rating - b.rating : null, cls = a.main || b.main;
   const tone = (v, lo, hi) => (v >= hi ? 'up' : v < lo ? 'down' : 'flat');
   const rate = a.n ? Math.round(((a.w + a.d / 2) / a.n) * 100) : null;
@@ -108,7 +112,7 @@ function Week() {
       {a.acc !== null && <div><b class={tone(a.acc, 65, 78)}>{a.acc} %</b><span class="mut">précision</span></div>}
       <div><b class={a.ex ? 'up' : 'down'}>{a.ex}</b><span class="mut">{a.ex > 1 ? 'exercices' : 'exercice'}</span></div>
       <div class="bar3"><span class={tone(rate, 45, 55)}><strong>{a.w} gagnées</strong><span class="mut">, {a.d} nulle{a.d > 1 ? 's' : ''}, {a.l} perdues</span></span><Wdl x={a} /></div></div> : <p>Aucune partie ces 7 derniers jours.</p>}
-    {top && <p>Faute n°1 : <span class="down"><strong>{TAGS[top[0]].name.toLowerCase()}</strong></span>, {top[1]} fois.</p>}</section>;
+    {top && <p>Ta faute la plus fréquente cette semaine : <span class="down"><strong>{TAGS[top[0]].name.toLowerCase()}</strong></span>, {top[1]} fois.</p>}</section>;
 }
 const fr1 = (x) => x.toFixed(1).replace('.', ',');
 const dm = (t) => new Date(t).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });

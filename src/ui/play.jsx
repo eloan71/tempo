@@ -1,6 +1,6 @@
 // Jouer contre Stockfish, bridé pour faire autant d'erreurs que tes vrais adversaires.
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { bump, keepPlay, useStore, S, tree, saveOwnGame, evaluate, setSettings, lineOf, lossOf, noteOf, repMine } from '../lib/store.js';
+import { bump, keepPlay, useStore, S, tree, saveOwnGame, evaluate, setSettings, lineOf, lossOf, noteOf, repMine, logDone } from '../lib/store.js';
 import { START, play, turnOf, line, replay, pvToSan, keyOf, fmt, Chess } from '../lib/chess.js';
 import { botPlay, LEVELS } from '../lib/bot.js';
 import { withTurn, whyGood } from '../lib/explain.js';
@@ -10,6 +10,7 @@ import { rival } from '../lib/engine.js';
 import { grade } from '../lib/score.js';
 import { sound, confetti } from '../lib/fx.js';
 import { Board } from './board.jsx';
+import { NextStep } from './next.jsx';
 import { Tabs, Dock, nav, San, Verdict, Badge } from './bits.jsx';
 
 // « Solide (1400) » : le chiffre suit l'échelle des bots de chess.com, estimée.
@@ -58,7 +59,7 @@ export function Play() {
   function end(g, res, why) {
     g.end = { res, why };
     if (res === 'w') { sound('bravo'); confetti(); }
-    if (g.sans.length > 3) { g.id = `tempo:${Date.now()}`; saveOwnGame({ id: g.id, src: 'tempo', lvl: g.lvl, from: !!g.from, coach: !!g.helped, date: Date.now(), color: g.color, me: S.settings.chesscom || 'Toi', opp: `Stockfish ${lvName(g.lvl).replace(/[()]/g, '').toLowerCase()}`, res, cls: 'tempo', sans: g.sans }); }
+    if (g.sans.length > 3) { g.id = `tempo:${Date.now()}`; saveOwnGame({ id: g.id, src: 'tempo', lvl: g.lvl, from: !!g.from, coach: !!g.helped, date: Date.now(), color: g.color, me: S.settings.chesscom || 'Toi', opp: `Stockfish ${lvName(g.lvl).replace(/[()]/g, '').toLowerCase()}`, res, cls: 'tempo', sans: g.sans }); if (g.helped && g.sans.length >= 20) logDone('coachee'); }
     redraw();
   }
   async function bot() {
@@ -154,7 +155,7 @@ export function Play() {
         {g.coach && !g.end ? <CoachPanel g={g} v={V} my={my} hint={() => setView((x) => ({ ...x, used: x.used + 1 }))} reveal={reveal} keep={keep} back={back} />
           : g.end ? <><h2>{{ mat: 'Échec et mat', nulle: 'Personne ne gagne', abandon: 'Tu as abandonné' }[g.end.why]}</h2><p>{g.id ? 'Tes grosses fautes deviendront des exercices.' : 'Partie trop courte pour être relue.'}</p>
           <div class="acts">{g.id && <button class="primary" onClick={() => nav('partie', { id: g.id })}>Relire la partie</button>}{g.from && <button onClick={() => { G = { ...g, sans: [...g.base], end: null, busy: false, id: null }; setThreat(null); redraw(); bot(); }}>Recommencer depuis la même position</button>}<button onClick={() => { G = parked; parked = null; redraw(); if (G) bot(); }}>{parked ? 'Reprendre ta partie d\'avant' : 'Nouvelle partie'}</button></div>
-          {g.helped && g.log?.length > 0 && <Report log={g.log} />}
+          {g.helped && g.log?.length > 0 && <Report log={g.log} />}{g.helped && g.sans.length >= 20 && <div class="acts"><NextStep /></div>}
           {(() => { const m = !g.from && !g.helped && shift(g.lvl); return m && <p>{m.up ? 'Trois victoires de suite à ce niveau.' : 'Trois défaites de suite à ce niveau.'} <button class="link" onClick={() => { setLvl(m.to.id); setSettings({ bot: m.to.id }); G = null; redraw(); }}>Passer à « {lvName(m.to.id)} »</button></p>; })()}</>
           : <><h2>{lvName(g.lvl)}</h2>
             {threat?.wait && <p class="mut">Stockfish regarde…</p>}

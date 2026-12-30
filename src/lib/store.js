@@ -352,7 +352,7 @@ export function answer(card, ok) {
   const c = S.cards.get(card.id) || card;
   const box = ok ? Math.min(c.box + 1, STEPS.length - 1) : 0;
   saveCard({ ...c, at: Date.now(), box, ok: ok ? Date.now() : 0, again: ok ? false : c.again, ...(c.dev && { dev: ok ? '' : c.dev }), seen: c.seen + 1, miss: c.miss + (ok ? 0 : 1), due: Date.now() + (ok ? STEPS[box] : 1) * DAY - DAY / 4 }); // ratée : elle revient le lendemain, pas dans la session suivante
-  logDone('cartes');
+  logDone('cartes'); if (c.tag) logDone(`th-${c.tag}`);
   logDone(groupOf(c));
 }
 export const dropCard = (id) => { const c = S.cards.get(id); if (c) { saveCard({ ...c, off: true, at: Date.now() }); touch(); bump(); } };
