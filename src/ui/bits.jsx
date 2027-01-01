@@ -38,10 +38,11 @@ export function Tabs({ value, onChange, items, label }) {
   return <div class="tabs" role="group" aria-label={label} ref={ref}><span class="slide" />{items.map(([v, t]) => <button key={v} aria-pressed={v === value} onClick={() => onChange(v)}>{t}</button>)}</div>;
 }
 export const Wdl = ({ x }) => { const p = (v) => Math.round((v / x.n) * 100); return <span class="wdl" title={`${x.w} victoires, ${x.d} nulles, ${x.l} défaites`}><i class="w" style={{ width: p(x.w) + '%' }} /><i class="d" style={{ width: p(x.d) + '%' }} /><i class="l" style={{ width: p(x.l) + '%' }} /></span>; };
-// Pastille ronde d'un coup : étoile, coche, livre, ou les signes d'échecs ?!, ? et ??.
+// Pastille ronde d'un coup : étoile, coche, livre, livre barré (le coup qui sort du répertoire), ou les signes d'échecs ?!, ? et ??.
 const SHAPE = { meilleur: 'M12 4.600l2.200 4.700 5.100.600-3.800 3.500 1 5.100L12 16l-4.500 2.500 1-5.100L4.700 9.900l5.100-.6z', bon: 'M6.500 12.600l3.700 3.700 7.300-8', livre: 'M12 8c-1.500-1.300-3.700-1.600-6-1.300v9.600c2.300-.3 4.500 0 6 1.300 1.500-1.300 3.700-1.600 6-1.300V6.700c-2.300-.3-4.500 0-6 1.300zM12 8v9.600' };
+SHAPE.hors = SHAPE.livre.split('zM')[0] + 'z';
 const SIGN = { imprecision: '?!', erreur: '?', gaffe: '??' };
-export const Badge = ({ g }) => <svg class={'bdg g-' + g} viewBox="0 0 24 24" role="img" aria-label={GRADE_NAME[g]}><title>{GRADE_NAME[g]}</title><circle cx="12" cy="12" r="11.5" />{SHAPE[g] ? <path class={g} d={SHAPE[g]} /> : <text x="12" y="17.300" text-anchor="middle">{SIGN[g]}</text>}</svg>;
+export const Badge = ({ g }) => <svg class={'bdg g-' + g} viewBox="0 0 24 24" role="img" aria-label={GRADE_NAME[g]}><title>{GRADE_NAME[g]}</title><circle cx="12" cy="12" r="11.5" />{SHAPE[g] ? <><path class={g} d={SHAPE[g]} />{g === 'hors' && <><path class="dos" d="M12 8.600v8.600" /><path class="vide" d="M5.200 18.800L18.800 5.200" /><path class="barre" d="M5.200 18.800L18.800 5.200" /></>}</> : <text x="12" y="17.300" text-anchor="middle">{SIGN[g]}</text>}</svg>;
 // Une phrase plutôt qu'une étiquette : [étoile] Cf3 est le meilleur coup.
 export const Verdict = ({ g, san, s, fen }) => <h2 class="vd"><Badge g={g} /><span><San>{san}</San> {GRADE_IS[g]}</span>{s && <Score s={s} fen={fen} />}</h2>;
 // Légende des pastilles, repliée par défaut.
@@ -109,12 +110,14 @@ export function useKeys(map) {
 }
 // L'arrivée d'une position : tous les coups se rejouent à la suite depuis le début, puis c'est à toi. Milieu de partie : les 12 derniers.
 // `frame` : la position à montrer en attendant, null quand c'est fini. `stop` : passer tout de suite à la fin.
-export function useReplay(id, path, skip) {
+// `slow` : numéro du coup sur lequel on s'attarde (celui qui sort du répertoire).
+const LINGER = 800;
+export function useReplay(id, path, skip, slow) {
   const n = path.length, from = n > 24 ? n - 12 : 0, step = Math.round(Math.max(230, Math.min(430, 4500 / (n - from || 1))));
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches, steps = useMemo(() => replay(path), [id]), timers = useRef([]);
   const [x, set] = useState({ id: skip ? id : null, k: n }), k = x.id === id ? x.k : calm ? n : from;
   const clear = () => { timers.current.forEach(clearTimeout); timers.current = []; };
-  useEffect(() => { if (k < n) for (let m = from + 1; m <= n; m++) timers.current.push(setTimeout(() => set({ id, k: m }), 400 + (m - from - 1) * step + (m === n ? 120 : 0))); return clear; }, [id]);
+  useEffect(() => { if (k < n) for (let m = from + 1; m <= n; m++) timers.current.push(setTimeout(() => set({ id, k: m }), 400 + (m - from - 1) * step + (m === n ? 120 : 0) + (m > slow + 1 && slow >= from ? LINGER : 0))); return clear; }, [id]);
   const st = steps[k - 1];
   return { k, step, frame: k < n ? { fen: st?.after || START, last: st && [st.uci.slice(0, 2), st.uci.slice(2, 4)] } : null, stop: () => { if (k < n) { clear(); set({ id, k: n }); } } };
 }

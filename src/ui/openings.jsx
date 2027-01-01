@@ -1,6 +1,6 @@
 // Ouvertures : tes positions, tes résultats, tes erreurs selon Stockfish.
 import { useState } from 'preact/hooks';
-import { useStore, S, tree, score, leaks, openingsOf, scanOpenings, running, evaluate, noteOf, addLine, repMine, cardsOf, leakState, strayLeak, firstMoves } from '../lib/store.js';
+import { useStore, S, tree, score, leaks, openingsOf, scanOpenings, running, evaluate, noteOf, addLine, repMine, cardsOf, leakState, strayLeak, strayFrom, firstMoves } from '../lib/store.js';
 import { START, keyOf, turnOf, walk, play, line, fmt, pvToSan } from '../lib/chess.js';
 import { grade } from '../lib/score.js';
 import { VsBot } from './play.jsx';
@@ -14,7 +14,7 @@ export function Openings({ p }) {
   const [color, setColor] = useState(p.color || 'w');
   const [sans, setSans] = useState(p.path || []), [i, setI] = useState((p.path || []).length), [flip, setFlip] = useState(p.color === 'b');
   const [all, setAll] = useState(false);
-  const [rep, setRep] = useState({ id: 0, path: p.path || [] }), rp = useReplay(rep.id, rep.path), show = rp.frame;
+  const [rep, setRep] = useState({ id: 0, path: p.path || [] }), out = strayFrom(color, rep.path), rp = useReplay(rep.id, rep.path, false, out?.ply), show = rp.frame;
   const load = (path) => { setSans(path); setI(path.length); setRep({ id: rep.id + 1, path }); };
   const cur = sans.slice(0, i), steps = walk(cur), st = steps[steps.length - 1];
   const fen = st?.after.fen || START, key = keyOf(fen), mine = turnOf(fen) === color;
@@ -39,7 +39,7 @@ export function Openings({ p }) {
     <div class="bar"><Tabs label="Couleur" value={color} onChange={setC} items={[['w', 'Avec les blancs'], ['b', 'Avec les noirs']]} />
       {!scanning && <button onClick={scanOpenings}>Relancer l'analyse</button>}{scanning && <span class="mut">Stockfish : {scanning.done} positions sur {scanning.total}</span>}</div>
     <div class="split">
-      <div class="left"><div class={'bw' + (show ? ' joue' : '')} style={{ '--pas': rp.step * .85 + 'ms' }} onPointerDown={rp.stop}><EvalBar s={bar?.s} fen={fen} flip={flip} /><Board key={rep.id} fen={show ? show.fen : fen} flip={flip} movable={!show} onMove={(u) => push(play(fen, u).san)} arrows={show ? [] : arrows} last={show ? show.last : st && [st.uci.slice(0, 2), st.uci.slice(2, 4)]} mark={note && !show ? { sq: st.uci.slice(2, 4), g: note } : null} /></div>
+      <div class="left"><div class={'bw' + (show ? ' joue' : '')} style={{ '--pas': rp.step * .85 + 'ms' }} onPointerDown={rp.stop}><EvalBar s={bar?.s} fen={fen} flip={flip} /><Board key={rep.id} fen={show ? show.fen : fen} flip={flip} movable={!show} onMove={(u) => push(play(fen, u).san)} arrows={show ? [] : arrows} last={show ? show.last : st && [st.uci.slice(0, 2), st.uci.slice(2, 4)]} mark={show && out && rp.k - 1 === out.ply ? { sq: show.last[1], g: 'hors' } : note && !show ? { sq: st.uci.slice(2, 4), g: note } : null} /></div>
         <Steps i={i} max={sans.length} go={go} flip={() => setFlip(!flip)} extra={<><BarSwitch /><button class="ghost" onClick={() => nav('labo', { color, path: cur })}>Jouer d'ici au labo</button></>} />
         <Five s={bar?.s} fen={fen} flip={flip} />
         <p class="moves">{name && <strong>{name.name}. </strong>}{line(cur) || 'Position de départ'}</p></div>

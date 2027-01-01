@@ -23,7 +23,7 @@ export function grade(loss) {
   if (loss >= LEVELS.imprecision) return 'imprecision';
   return 'bon';
 }
-export const GRADE_NAME = { gaffe: 'Gaffe', erreur: 'Erreur', imprecision: 'Imprécision', bon: 'Bon coup', meilleur: 'Meilleur coup', livre: 'Théorie' };
+export const GRADE_NAME = { gaffe: 'Gaffe', erreur: 'Erreur', imprecision: 'Imprécision', bon: 'Bon coup', meilleur: 'Meilleur coup', livre: 'Théorie', hors: 'Hors de ton répertoire' };
 // Pour écrire une phrase : « Cf3 est le meilleur coup ».
 export const GRADE_IS = { gaffe: 'est une gaffe', erreur: 'est une erreur', imprecision: 'est une imprécision', bon: 'est un bon coup', meilleur: 'est le meilleur coup', livre: 'est un coup de théorie' };
 export const accuracy = (loss) => Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.04354 * loss) - 3.1669));

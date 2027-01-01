@@ -61,7 +61,8 @@ function Session({ run, setRun, first, step, more }) {
   const i = at ?? end, look = (n) => { rp.stop(); setAt(n >= end ? null : Math.max(0, n)); }, retry = () => { setR(null); setAt(null); };
   useKeys({ ArrowLeft: () => end && look(i - 1), ArrowRight: () => look(i + 1) });
   useEffect(() => { setAt(null); setFlip(false); if (card) markShown(card); }, [card?.id]);
-  const rp = useReplay(card?.id, card?.path || [], !!first && run.i === 0), hold = at === null && !r && rp.frame, now = hold ? rp.k : i;
+  const out = card ? strayOf(card) : null; // le coup par lequel tu es sorti de ton répertoire, marqué d'un livre barré
+  const rp = useReplay(card?.id, card?.path || [], !!first && run.i === 0, out?.ply), hold = at === null && !r && rp.frame, now = hold ? rp.k : i;
   const list = useRef(null); // sur téléphone, la liste défile : le coup affiché reste visible
   useEffect(() => { const e = list.current, b = e?.querySelector('.on'); if (b) e.scrollLeft = b.offsetLeft - e.offsetLeft - e.clientWidth / 2; }, [card?.id, at, now]);
   // « Voir la réponse » apparaît là où était « Position suivante » : un double appui ne doit pas la révéler (elle compterait comme ratée).
@@ -73,10 +74,11 @@ function Session({ run, setRun, first, step, more }) {
   useEffect(() => { if (first && card) onMove(first); }, []);
   useEffect(() => { if (!card) { sound('bravo'); if (run.good) confetti(); } }, [!card]);
   if (!card) return <div class="page end"><header><h1>{run.good === run.list.length ? 'Sans faute !' : 'Session terminée'}</h1><p>{run.good} sur {run.list.length} réussies du premier coup.{run.top > 1 && ` Meilleure série : ${run.top}.`}</p></header><Bar run={run} /><div class="acts">{step && <NextStep />}{dueCards().length > 0 && <button class={step ? '' : 'primary'} onClick={() => setRun(more())}>Continuer avec d'autres positions</button>}<button onClick={() => setRun(null)}>Retour à l'entraînement</button><button onClick={() => nav('coach')}>Voir le coach</button></div></div>;
-  const stray = groupOf(card) === 'ailleurs' || groupOf(card) === 'ouverture' ? strayOf(card) : null, gone = stray && { n: Math.floor(stray.ply / 2) + 1, want: stray.want.map(fmt).join(' ou '), san: fmt(stray.san) };
+  const stray = groupOf(card) === 'ailleurs' || groupOf(card) === 'ouverture' ? out : null, gone = stray && { n: Math.floor(stray.ply / 2) + 1, want: stray.want.map(fmt).join(' ou '), san: fmt(stray.san) };
   const key = keyOf(card.fen), rep = repMine(card.color, key);
   const steps = replay(card.path), lastStep = steps[(at ?? max) - 1];
   const hunt = card.kind === 'menace' && !saw, turned = withTurn(card.fen, card.color === 'w' ? 'b' : 'w');
+  const lastShown = hold ? rp.k - 1 : at !== null && at <= max ? at - 1 : -1; // coup d'avant affiché sur l'échiquier
   const past = at === null ? null : at === max ? (hunt ? turned : card.fen) : lastStep?.after || START;
   const fen = hold ? hold.fen : past || r?.after || (hunt ? turned : card.fen);
   const next = () => { const row = missed ? 0 : (run.row || 0) + 1; setR(null); setMissed(false); setSaw(false); setRun({ ...run, row, top: Math.max(run.top || 0, row), marks: [...(run.marks || []), !missed], i: run.i + 1, good: run.good + (missed ? 0 : 1) }); };
@@ -139,16 +141,16 @@ function Session({ run, setRun, first, step, more }) {
     <div class="row"><h1>{card.kind === 'repertoire' ? 'Quel est ton coup ici ?' : hunt ? "Si c'était à l'adversaire de jouer, que ferait-il ?" : card.kind === 'menace' ? 'Empêche-le' : card.kind === 'mat' ? `Trouve le mat en ${card.mate}` : 'Trouve mieux que dans ta partie'}</h1>{run.row > 1 && <span class="combo" key={run.row}>{run.row} d'affilée</span>}<button class="ghost" onClick={() => setRun(null)}>Arrêter</button></div>
     <Bar run={run} />
     <div class="split">
-      <div class="left"><div class={'bw nobar' + (hold ? ' joue' : '')} style={{ '--pas': rp.step * .85 + 'ms' }} onPointerDown={rp.stop}><Board key={card.id} fen={fen} flip={(card.color === 'b') !== flip} onMove={hunt ? onThreat : onMove} movable={!r && !past && !hold} last={hold ? hold.last : r && !past ? [r.uci.slice(0, 2), r.uci.slice(2, 4)] : lastStep && [lastStep.uci.slice(0, 2), lastStep.uci.slice(2, 4)]} arrows={past ? [] : r?.st === 'non' && r.reply ? [{ uci: r.reply.pv[0], kind: 'bad' }] : saw && !r ? [{ uci: card.threat, kind: 'bad' }] : []} mark={!past && r?.st && r.st !== 'autre' ? { sq: r.uci.slice(2, 4), kind: r.st === 'non' ? 'no' : 'yes' } : null} /></div>
+      <div class="left"><div class={'bw nobar' + (hold ? ' joue' : '')} style={{ '--pas': rp.step * .85 + 'ms' }} onPointerDown={rp.stop}><Board key={card.id} fen={fen} flip={(card.color === 'b') !== flip} onMove={hunt ? onThreat : onMove} movable={!r && !past && !hold} last={hold ? hold.last : r && !past ? [r.uci.slice(0, 2), r.uci.slice(2, 4)] : lastStep && [lastStep.uci.slice(0, 2), lastStep.uci.slice(2, 4)]} arrows={past ? [] : r?.st === 'non' && r.reply ? [{ uci: r.reply.pv[0], kind: 'bad' }] : saw && !r ? [{ uci: card.threat, kind: 'bad' }] : []} mark={out && lastShown === out.ply ? { sq: steps[out.ply].uci.slice(2, 4), g: 'hors' } : !past && r?.st && r.st !== 'autre' ? { sq: r.uci.slice(2, 4), kind: r.st === 'non' ? 'no' : 'yes' } : null} /></div>
         <Steps i={i} max={end} go={look} flip={() => setFlip(!flip)} extra={past && <button class="primary" onClick={() => setAt(null)}>Revenir à l'exercice</button>} />
-        <p class="moves path" ref={list}>{card.path.map((s, k) => <button key={k} class={k === now - 1 ? 'on' : ''} onClick={() => look(k + 1)}>{k % 2 ? '' : `${k / 2 + 1}. `}{fmt(s)}</button>)}{r?.after && <button class={i === end ? 'on' : ''} onClick={() => look(end)}>{r.hunt || max % 2 ? '' : `${max / 2 + 1}. `}{fmt(r.san)}</button>}</p></div>
+        <p class="moves path" ref={list}>{card.path.map((s, k) => <button key={k} class={k === now - 1 ? 'on' : ''} onClick={() => look(k + 1)}>{k % 2 ? '' : `${k / 2 + 1}. `}{fmt(s)}{k === out?.ply && <Badge g="hors" />}</button>)}{r?.after && <button class={i === end ? 'on' : ''} onClick={() => look(end)}>{r.hunt || max % 2 ? '' : `${max / 2 + 1}. `}{fmt(r.san)}</button>}</p></div>
       <div class="right" aria-live="polite"><section class="panel">
         {!r && hunt && <><h2>Joue le coup que tu redoutes</h2><p>Déplace une pièce {card.color === 'w' ? 'noire' : 'blanche'} : quelle est la menace ?{card.mate ? ' Ton roi est concerné.' : ''}</p><button disabled={ask} onClick={revealThreat}>{ask ? 'Stockfish vérifie…' : 'Voir la menace'}</button></>}
         {r?.hunt && <><h2><San>{r.san}</San> {r.st === 'ok' && <span class="ok">Bien vu</span>}{r.st === 'vu' && <span class="mut">sa menace</span>}</h2><p>{r.text}{r.uci === card.threat && card.real ? " Dans ta partie, c'est ce qu'il a joué." : ''}</p>
           <div class="acts"><Dock>{r.st === 'non' ? <><button class="primary" onClick={retry}>Réessayer</button><button disabled={ask} onClick={revealThreat}>{ask ? 'Stockfish vérifie…' : 'Voir la menace'}</button></> : <button class="primary" onClick={() => { setSaw(true); retry(); }}>Trouver la parade</button>}</Dock></div></>}
         {!r && !hunt && <><h2>{card.color === 'w' ? 'Les blancs jouent' : 'Les noirs jouent'}</h2>
           {card.kind === 'ouverture' && <p>Tu es arrivé ici et tu as joué <San>{played}</San> {plural(card.n, 'fois', 'fois')}. Stockfish préfère autre chose.{card.again ? ' Tu l\'avais corrigé, puis tu l\'as rejoué en partie.' : ''}</p>}
-          {stray && <p class="mut">{stray.other ? `Au coup ${gone.n}, ton répertoire prévoit ${gone.want}. Tu avais joué ${gone.san} : c'est une autre ouverture.` : `Tu étais sorti de ton répertoire au coup ${gone.n} : ${gone.san} au lieu de ${gone.want}.`}</p>}
+          {stray && <p class="mut"><Badge g="hors" /> {stray.other ? `Au coup ${gone.n}, ton répertoire prévoit ${gone.want}. Tu avais joué ${gone.san} : c'est une autre ouverture.` : `Tu étais sorti de ton répertoire au coup ${gone.n} : ${gone.san} au lieu de ${gone.want}.`}</p>}
           {card.dev && play(card.fen, card.dev) && <p>Dans une partie récente, tu es sorti de ton répertoire ici avec <San>{play(card.fen, card.dev).san}</San>.</p>}
           {card.kind === 'menace' && <p>La flèche rouge montre sa menace. Dans ta partie, tu avais joué <San>{played}</San>.</p>}
           {card.kind === 'mat' && <p>Tu as un mat en {card.mate}{card.mate > 1 ? ' coups. Joue le premier coup' : ''}. Dans ta partie, tu avais joué <San>{played}</San>.</p>}

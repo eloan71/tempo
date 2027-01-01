@@ -293,7 +293,7 @@ export const groupOf = (c) => { const k = c.kind === 'partie' && c.path.length <
 let repV = 0, strays = new Map(), fams = {};
 const newRep = () => { repV++; strays = new Map(); fams = {}; };
 const famsOf = (color) => (fams[color] ||= new Set(Object.entries(S.rep[color]).flatMap(([k, n]) => [k, ...n.moves.map((m) => m.to)]).map((k) => nameAt(k)?.family).filter(Boolean)));
-export function strayFrom(color, path, fen) {
+export function strayFrom(color, path, fen = walk(path).at(-1)?.after.fen || START) {
   const id = color + keyOf(fen) + path.length;
   if (strays.has(id)) return strays.get(id);
   const R = S.rep[color], steps = walk(path); let out = null;
